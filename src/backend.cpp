@@ -1,6 +1,9 @@
 #include "backend.h"
 
+#include "theme.h"
+
 #include <QCoreApplication>
+#include <QJsonArray>
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
@@ -47,6 +50,7 @@ Backend::Backend(QObject *parent)
 }
 
 Backend::~Backend() {
+    stopGlow();
     if (m_recorder) {
         m_recorder->disconnect(this);
         m_recorder->terminate();
@@ -98,6 +102,7 @@ void Backend::setState(State state, const QString &detail) {
 }
 
 void Backend::setError(const QString &message) {
+    stopGlow();
     m_errorText = message;
     m_detail = message;
     m_state = State::Error;
@@ -132,6 +137,7 @@ void Backend::start() {
 void Backend::stop() {
     if (m_state != State::Recording)
         return;
+    stopGlow();
     m_limit.stop();
     if (m_recorder) {
         auto *process = m_recorder;
@@ -205,10 +211,12 @@ void Backend::beginRecording() {
     }
 
     setState(State::Recording, "Запись…");
+    startGlow();
     m_limit.start(5 * 60 * 1000);
 }
 
 void Backend::finishRecording() {
+    stopGlow();
     const qint64 bytes = QFileInfo(m_pcmPath).size();
     if (bytes < kMinimumBytes) {
         cleanupFiles();
@@ -462,6 +470,74 @@ QString Backend::transcribeBinary() const {
         return development;
 
     return QStandardPaths::findExecutable("transcribe-cli");
+}
+
+QString Backend::glowBinary() const {
+    const QByteArray override = qgetenv("DIKTUI_GLOW");
+    if (!override.isEmpty())
+        return QString::fromLocal8Bit(override);
+
+    const QString development = QDir(QCoreApplication::applicationDirPath()).filePath("diktui-glow");
+    if (QFileInfo::exists(development))
+        return development;
+
+    const QString installed = QStandardPaths::findExecutable("diktui-glow");
+    if (!installed.isEmpty())
+        return installed;
+
+    const QString libexec = "/usr/lib/diktui/diktui-glow";
+    return QFileInfo::exists(libexec) ? libexec : QString();
+}
+
+void Backend::startGlow() {
+    stopGlow();
+    const QString binary = glowBinary();
+    if (binary.isEmpty())
+        return;
+
+    QProcess active;
+    active.start("hyprctl", {"activewindow", "-j"});
+    if (!active.waitForFinished(700))
+        return;
+    const QJsonObject window = QJsonDocument::fromJson(active.readAllStandardOutput()).object();
+    if (window.value("class").toString() == "diktui")
+        return;
+
+    const QJsonArray at = window.value("at").toArray();
+    const QJsonArray size = window.value("size").toArray();
+    if (at.size() < 2 || size.size() < 2)
+        return;
+    const int width = size.at(0).toInt();
+    const int height = size.at(1).toInt();
+    if (width <= 0 || height <= 0)
+        return;
+
+    const QString color = Theme::readAccent(
+        QDir::homePath() + "/.local/state/omarchy/current/theme/colors.toml");
+
+    m_glow = new QProcess(this);
+    m_glow->setProgram(binary);
+    m_glow->setArguments({"--x", QString::number(at.at(0).toInt()),
+                          "--y", QString::number(at.at(1).toInt()),
+                          "--w", QString::number(width),
+                          "--h", QString::number(height),
+                          "--color", color,
+                          "--radius", "12",
+                          "--parent", QString::number(QCoreApplication::applicationPid())});
+    m_glow->start();
+}
+
+void Backend::stopGlow() {
+    if (!m_glow)
+        return;
+    auto *process = m_glow;
+    m_glow = nullptr;
+    process->terminate();
+    if (!process->waitForFinished(400)) {
+        process->kill();
+        process->waitForFinished(200);
+    }
+    process->deleteLater();
 }
 
 QString Backend::runtimeDirectory() const {

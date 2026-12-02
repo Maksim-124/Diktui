@@ -8,5 +8,6 @@ cd "$ROOT/build"
 
 qmake6 "$ROOT/diktui.pro"
 make -j"$(nproc)"
+"$ROOT/bin/build-glow"
 
 echo "Built $ROOT/build/diktui"

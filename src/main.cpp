@@ -140,7 +140,7 @@ int main(int argc, char *argv[]) {
         }
     });
 
-    Tray tray(&backend);
+    Tray tray(&backend, &theme);
     tray.show();
 
     QQmlApplicationEngine engine;

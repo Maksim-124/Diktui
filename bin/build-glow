@@ -1,0 +1,13 @@
+#!/bin/sh
+# Build the click-through recording glow helper.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+mkdir -p "$ROOT/build"
+
+CFLAGS="$(pkg-config --cflags gtk4-layer-shell-0 gtk4)"
+LIBS="$(pkg-config --libs gtk4-layer-shell-0 gtk4)"
+
+# shellcheck disable=SC2086
+gcc $CFLAGS -O2 -Wall -Wextra -o "$ROOT/build/diktui-glow" "$ROOT/glow/glow.c" $LIBS -lm
+echo "Built $ROOT/build/diktui-glow"

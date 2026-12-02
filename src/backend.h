@@ -57,6 +57,9 @@ private:
     void transcribe(const QString &wavPath);
     void pasteText(const QString &text);
     bool copyToClipboard(const QString &text);
+    void startGlow();
+    void stopGlow();
+    QString glowBinary() const;
     QString transcribeBinary() const;
     QString runtimeDirectory() const;
     QString pasteChord() const;
@@ -81,6 +84,7 @@ private:
 
     QProcess *m_recorder = nullptr;
     QProcess *m_transcriber = nullptr;
+    QProcess *m_glow = nullptr;
     QTimer m_limit;
     QString m_pcmPath;
     QString m_wavPath;
