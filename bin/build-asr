@@ -1,0 +1,16 @@
+#!/bin/sh
+# Build the ASR CLI with the Vulkan backend.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+VENDOR="$ROOT/vendor/transcribe.cpp"
+BUILD="$ROOT/build/asr"
+
+"$ROOT/bin/fetch-asr"
+
+cmake -S "$VENDOR" -B "$BUILD" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DTRANSCRIBE_VULKAN=ON
+cmake --build "$BUILD" -j"$(nproc)"
+
+echo "Built $BUILD/bin/transcribe-cli"

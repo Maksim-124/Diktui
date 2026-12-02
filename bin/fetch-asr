@@ -1,0 +1,19 @@
+#!/bin/sh
+# Fetch the pinned transcribe.cpp fork with GigaAM-v4 support.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+VENDOR="$ROOT/vendor/transcribe.cpp"
+REMOTE="https://github.com/70sh1/transcribe.cpp.git"
+COMMIT="4d860cd81b0b4cf89973d14e6a42d8891ca47f81"
+
+if [ ! -d "$VENDOR/.git" ]; then
+  mkdir -p "$VENDOR"
+  git -C "$VENDOR" init -q
+  git -C "$VENDOR" remote add origin "$REMOTE"
+fi
+
+git -C "$VENDOR" fetch --depth 1 origin "$COMMIT"
+git -C "$VENDOR" checkout -q FETCH_HEAD
+
+echo "transcribe.cpp: $(git -C "$VENDOR" rev-parse --short HEAD)"
