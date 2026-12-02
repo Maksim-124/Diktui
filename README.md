@@ -12,10 +12,10 @@ M0 — сборка ASR и проверка GigaAM v4.
 
 ## Сборка ASR
 
-Нужны `cmake`, `ninja`, `vulkan-headers`, `shaderc`:
+Нужны `cmake`, `ninja`, `vulkan-headers`, `spirv-headers`, `shaderc`:
 
 ```sh
-omarchy-pkg-add cmake ninja vulkan-headers
+omarchy-pkg-add cmake ninja vulkan-headers spirv-headers
 bin/build-asr
 ```
 
