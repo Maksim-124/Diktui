@@ -1,0 +1,12 @@
+#!/bin/sh
+# Build the Diktui Qt app.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+mkdir -p "$ROOT/build"
+cd "$ROOT/build"
+
+qmake6 "$ROOT/diktui.pro"
+make -j"$(nproc)"
+
+echo "Built $ROOT/build/diktui"

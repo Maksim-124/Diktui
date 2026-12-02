@@ -40,3 +40,29 @@ curl -L -o ~/.local/share/diktui/models/gigaam-v4-e2e-rnnt-Q8_0.gguf \
 ```sh
 bin/test-asr vendor/transcribe.cpp/samples/ru.wav
 ```
+
+## Приложение
+
+Собрать и запустить:
+
+```sh
+bin/build
+setsid ./build/diktui >/tmp/diktui.log 2>&1 &
+./build/diktui show
+```
+
+Управление из терминала:
+
+```sh
+./build/diktui start     # начать запись
+./build/diktui stop      # остановить и распознать
+./build/diktui toggle
+./build/diktui show      # окно настроек
+./build/diktui status    # JSON: состояние, текст, ошибка
+./build/diktui transcribe FILE.wav   # прогнать готовый WAV (для проверки)
+```
+
+Иконка в трее закреплена в баре Omarchy; клик открывает настройки.
+Запись идёт 16 кГц моно, тишина отбрасывается по порогу амплитуды.
+После распознавания текст кладётся в буфер и вставляется через `wtype`
+(Ctrl+V, в терминалах Ctrl+Shift+V).
