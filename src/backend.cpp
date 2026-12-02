@@ -621,6 +621,8 @@ QJsonObject Backend::handleCommand(const QString &command) {
         copyLast();
     else if (name == "clear-error")
         clearError();
+    else if (name == "quit")
+        QCoreApplication::quit();
 
     return QJsonObject{{"state", state()},
                        {"status", statusText()},

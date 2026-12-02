@@ -58,7 +58,7 @@ bool ensureServer() {
 
 void printUsage() {
     std::printf("Диктуй — локальная диктовка\n"
-                "Использование: diktui [start|stop|toggle|show|hide|status|copy|clear-error]\n"
+                "Использование: diktui [start|stop|toggle|show|hide|status|copy|clear-error|quit]\n"
                 "Без аргументов открывает настройки.\n");
 }
 }
@@ -86,7 +86,7 @@ int main(int argc, char *argv[]) {
     if (!action.isEmpty()) {
         if (action != "start" && action != "stop" && action != "toggle" && action != "show"
             && action != "hide" && action != "status" && action != "copy"
-            && action != "clear-error" && action != "transcribe") {
+            && action != "clear-error" && action != "quit" && action != "transcribe") {
             printUsage();
             return 1;
         }
