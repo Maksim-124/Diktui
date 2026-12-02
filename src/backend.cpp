@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QThread>
 
+#include <cmath>
 #include <cstdio>
 
 #include <unistd.h>
@@ -224,14 +225,36 @@ void Backend::finishRecording() {
         return;
     }
     const QByteArray samples = pcm.readAll();
-    int peak = 0;
-    for (qsizetype index = 0; index + 1 < samples.size(); index += 2) {
-        const qint16 sample = static_cast<qint16>(
-            static_cast<quint8>(samples.at(index)) | (static_cast<quint8>(samples.at(index + 1)) << 8));
-        peak = qMax(peak, qAbs(static_cast<int>(sample)));
-    }
     pcm.close();
-    if (peak < 300) {
+    const qsizetype sampleCount = samples.size() / 2;
+    auto sampleAt = [&samples](qsizetype index) {
+        const auto low = static_cast<quint8>(samples.at(index * 2));
+        const auto high = static_cast<quint8>(samples.at(index * 2 + 1));
+        return static_cast<int>(static_cast<qint16>(low | (high << 8)));
+    };
+
+    // Gate on short, loud frames rather than the whole clip: room noise can
+    // average as high as a quiet word, and a DC offset from a bad capture
+    // otherwise looks like the loudest possible recording.
+    constexpr int frameSamples = kSampleRate / 50; // 20 ms
+    int frames = 0;
+    int loudFrames = 0;
+    for (qsizetype start = 0; start + frameSamples <= sampleCount; start += frameSamples) {
+        double sum = 0;
+        for (int offset = 0; offset < frameSamples; ++offset)
+            sum += sampleAt(start + offset);
+        const double mean = sum / frameSamples;
+
+        double energy = 0;
+        for (int offset = 0; offset < frameSamples; ++offset) {
+            const double value = sampleAt(start + offset) - mean;
+            energy += value * value;
+        }
+        if (std::sqrt(energy / frameSamples) > 700)
+            ++loudFrames;
+        ++frames;
+    }
+    if (frames < 3 || loudFrames < 8) {
         cleanupFiles();
         setError("Ничего не услышал — попробуйте ещё раз.");
         return;
@@ -243,6 +266,10 @@ void Backend::finishRecording() {
         return;
     }
     QFile::remove(m_pcmPath);
+    if (qEnvironmentVariableIsSet("DIKTUI_KEEP_AUDIO")) {
+        QFile::remove("/tmp/opencode/diktui-last.wav");
+        QFile::copy(m_wavPath, "/tmp/opencode/diktui-last.wav");
+    }
 
     setState(State::Transcribing, "Распознавание…");
     transcribe(m_wavPath);
