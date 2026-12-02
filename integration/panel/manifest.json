@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "diktui.panel",
+  "name": "Диктуй",
+  "version": "0.1.0",
+  "author": "mks",
+  "license": "MIT",
+  "description": "Локальная диктовка: статус, последняя фраза и быстрый доступ к настройкам.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Диктуй",
+    "description": "Статус записи, последняя фраза и настройки.",
+    "category": "Status",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

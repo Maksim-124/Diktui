@@ -92,3 +92,5 @@ Mouse 5 (в X11 — кнопка 9, в Hyprland — `mouse:276`) привяза�
 
 Сборка светящейся рамки требует `gtk4-layer-shell` и `gtk4` (заголовки и
 `pkg-config`); в Omarchy они уже стоят вместе с Superwhisper.
+
+Готовые файлы для повторной установки лежат в [`integration/`](integration/README.md).

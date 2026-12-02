@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Диктуй
+Comment=Локальная диктовка на GigaAM v4
+Exec=/usr/bin/diktui
+Icon=diktui
+Terminal=false
+X-GNOME-Autostart-enabled=true

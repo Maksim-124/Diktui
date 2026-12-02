@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Диктуй
+Comment=Локальная диктовка на GigaAM v4
+Exec=/usr/bin/diktui show
+Icon=diktui
+Terminal=false
+Categories=Utility;AudioVideo;
+StartupWMClass=diktui

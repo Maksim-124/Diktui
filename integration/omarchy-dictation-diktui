@@ -1,0 +1,8 @@
+#!/bin/sh
+# Omarchy dictation adapter for Diktui.
+case "${1:-}" in
+  start) exec diktui start ;;
+  stop) exec diktui stop ;;
+  toggle) exec diktui toggle ;;
+  *) echo "Usage: omarchy-dictation-diktui <start|stop|toggle>" >&2; exit 1 ;;
+esac
