@@ -20,10 +20,11 @@ M0 пройден: GigaAM v4 Q8_0 работает на GTX 1650 через Vulk
 
 ## Сборка ASR
 
-Нужны `cmake`, `ninja`, `vulkan-headers`, `spirv-headers`, `shaderc`:
+Нужны `cmake`, `ninja`, `vulkan-headers`, `spirv-headers`, `shaderc`,
+`gtk4-layer-shell`:
 
 ```sh
-omarchy-pkg-add cmake ninja vulkan-headers spirv-headers
+omarchy-pkg-add cmake ninja vulkan-headers spirv-headers gtk4-layer-shell
 bin/build-asr
 ```
 
@@ -62,7 +63,32 @@ setsid ./build/diktui >/tmp/diktui.log 2>&1 &
 ./build/diktui transcribe FILE.wav   # прогнать готовый WAV (для проверки)
 ```
 
-Иконка в трее закреплена в баре Omarchy; клик открывает настройки.
-Запись идёт 16 кГц моно, тишина отбрасывается по порогу амплитуды.
+Иконка в трее закреплена в баре Omarchy; клик открывает панель, из неё —
+настройки. Окно настроек плавающее, в стиле Superwhisper, с цветами текущей
+темы Omarchy.
+
+Запись идёт 16 кГц моно, тишина отбрасывается по коротким громким кадрам.
 После распознавания текст кладётся в буфер и вставляется через `wtype`
 (Ctrl+V, в терминалах Ctrl+Shift+V).
+
+Во время записи вокруг активного окна рисуется пульсирующая рамка цвета
+акцента темы (`build/diktui-glow`, GTK4 layer-shell, клики проходят сквозь).
+
+## Интеграция с Omarchy
+
+Диктуй выбран системной диктовкой (`omarchy-default-dictation` → `diktui`),
+Superwhisper остановлен и убран из автозапуска, но остался установленным.
+Mouse 5 (в X11 — кнопка 9, в Hyprland — `mouse:276`) привязан на удержание:
+нажал — запись, отпустил — распознавание. Штатные `Alt+Space` и `Alt+Alt_R`
+тоже работают через `omarchy-dictation`.
+
+Файлы интеграции (не входят в бинарник):
+
+- `~/.config/diktui/hotkeys.lua` — бинды и правила Hyprland;
+- `~/.config/hypr/bindings.lua` — строка `dofile` на этот файл;
+- `~/.local/bin/omarchy-dictation-diktui` — адаптер Omarchy;
+- `~/.config/omarchy/plugins/diktui-panel/` — панель в баре;
+- `~/.config/autostart/diktui.desktop` — запуск при входе.
+
+Сборка светящейся рамки требует `gtk4-layer-shell` и `gtk4` (заголовки и
+`pkg-config`); в Omarchy они уже стоят вместе с Superwhisper.
