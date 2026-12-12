@@ -59,7 +59,10 @@ setsid ./build/diktui >/tmp/diktui.log 2>&1 &
 ./build/diktui stop      # остановить и распознать
 ./build/diktui toggle
 ./build/diktui show      # окно настроек
-./build/diktui status    # JSON: состояние, текст, ошибка
+./build/diktui status    # JSON: состояние, текст, ошибка, движок, устройства
+./build/diktui reset     # сбросить ошибку и заново выбрать устройство
+./build/diktui refresh   # перечитать список устройств
+./build/diktui clear-error
 ./build/diktui transcribe FILE.wav   # прогнать готовый WAV (для проверки)
 ```
 
