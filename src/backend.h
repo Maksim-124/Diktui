@@ -15,6 +15,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString modelPath READ modelPath CONSTANT)
     Q_PROPERTY(bool settingsVisible READ settingsVisible NOTIFY settingsVisibleChanged)
     Q_PROPERTY(QString shortcutText READ shortcutText CONSTANT)
+    Q_PROPERTY(QString computeSummary READ computeSummary NOTIFY computeSummaryChanged)
+    Q_PROPERTY(QString deviceInfo READ deviceInfo NOTIFY computeSummaryChanged)
+    Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorTextChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -28,6 +31,9 @@ public:
     QString modelPath() const { return m_modelPath; }
     bool settingsVisible() const { return m_settingsVisible; }
     QString shortcutText() const;
+    QString computeSummary() const { return m_computeSummary; }
+    QString deviceInfo() const { return m_deviceInfo; }
+    QString errorDetails() const { return m_lastErrorDetails; }
 
     Q_INVOKABLE void start();
     Q_INVOKABLE void stop();
@@ -36,6 +42,8 @@ public:
     Q_INVOKABLE void hideSettings();
     Q_INVOKABLE void copyLast();
     Q_INVOKABLE void clearError();
+    Q_INVOKABLE void resetEngine();
+    Q_INVOKABLE void refreshDevices();
     Q_INVOKABLE void transcribeFile(const QString &path);
 
     QJsonObject handleCommand(const QString &command);
@@ -46,6 +54,7 @@ signals:
     void errorTextChanged();
     void modelReadyChanged();
     void settingsVisibleChanged();
+    void computeSummaryChanged();
 
 private:
     enum class State { Idle, Recording, Transcribing, Error };
@@ -54,7 +63,9 @@ private:
     void setError(const QString &message);
     void beginRecording();
     void finishRecording();
-    void transcribe(const QString &wavPath);
+    void transcribe(const QString &wavPath, bool allowCpuFallback = true);
+    bool shouldFallbackToCpu(const QString &details) const;
+    void applyDevices(const QString &output);
     void pasteText(const QString &text);
     bool copyToClipboard(const QString &text);
     void startGlow();
@@ -70,6 +81,9 @@ private:
     QString m_detail;
     QString m_lastText;
     QString m_errorText;
+    QString m_lastErrorDetails;
+    QString m_computeSummary = "Проверяю…";
+    QString m_deviceInfo;
     QString m_modelPath;
     QString m_configPath;
     QString m_runtime;
@@ -81,6 +95,7 @@ private:
     bool m_autoPaste = true;
     bool m_modelReady = false;
     bool m_settingsVisible = false;
+    bool m_devicesRefreshing = false;
 
     QProcess *m_recorder = nullptr;
     QProcess *m_transcriber = nullptr;

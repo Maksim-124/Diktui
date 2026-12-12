@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QThread>
@@ -47,6 +48,11 @@ Backend::Backend(QObject *parent)
     m_modelReady = QFileInfo(m_modelPath).size() > 50 * 1024 * 1024;
     m_limit.setSingleShot(true);
     connect(&m_limit, &QTimer::timeout, this, &Backend::stop);
+
+    // Проверяем, что выбранное устройство всё ещё существует и является
+    // Vulkan-устройством. После обновления драйвера NVIDIA может пропасть,
+    // и тогда индекс 1 указывает уже на CPU.
+    QTimer::singleShot(0, this, &Backend::refreshDevices);
 }
 
 Backend::~Backend() {
@@ -104,6 +110,8 @@ void Backend::setState(State state, const QString &detail) {
 void Backend::setError(const QString &message) {
     stopGlow();
     m_errorText = message;
+    if (m_lastErrorDetails.isEmpty())
+        m_lastErrorDetails = message;
     m_detail = message;
     m_state = State::Error;
     emit errorTextChanged();
@@ -114,11 +122,177 @@ void Backend::clearError() {
     if (m_state != State::Error)
         return;
     m_errorText.clear();
+    m_lastErrorDetails.clear();
     emit errorTextChanged();
     setState(State::Idle, "Готов");
 }
 
+void Backend::resetEngine() {
+    if (m_state == State::Recording)
+        return;
+
+    if (m_transcriber) {
+        auto *process = m_transcriber;
+        m_transcriber = nullptr;
+        process->disconnect(this);
+        process->terminate();
+        if (!process->waitForFinished(1000))
+            process->kill();
+        process->deleteLater();
+    }
+
+    cleanupFiles();
+    m_asrBackend = "auto";
+    m_asrDevice = -1;
+    m_errorText.clear();
+    m_lastErrorDetails.clear();
+    emit errorTextChanged();
+    setState(State::Idle, "Движок сброшен");
+    m_computeSummary = "Проверяю…";
+    emit computeSummaryChanged();
+    refreshDevices();
+}
+
+void Backend::refreshDevices() {
+    if (m_devicesRefreshing)
+        return;
+
+    const QString binary = transcribeBinary();
+    if (binary.isEmpty()) {
+        m_computeSummary = "движок не найден";
+        emit computeSummaryChanged();
+        return;
+    }
+
+    m_devicesRefreshing = true;
+    auto *process = new QProcess(this);
+    process->setProcessChannelMode(QProcess::MergedChannels);
+
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+            [this, process](int, QProcess::ExitStatus) {
+                m_devicesRefreshing = false;
+                const QString output = QString::fromUtf8(process->readAll());
+                process->deleteLater();
+                applyDevices(output);
+            });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_devicesRefreshing = false;
+        m_computeSummary = "движок не найден";
+        emit computeSummaryChanged();
+        process->deleteLater();
+    });
+
+    process->start(binary, {"--list-devices"});
+    QTimer::singleShot(5000, process, [process] {
+        if (process->state() != QProcess::NotRunning)
+            process->kill();
+    });
+}
+
+void Backend::applyDevices(const QString &output) {
+    struct Device {
+        int index = -1;
+        QString name;
+        QString kind;
+        QString type;
+    };
+
+    const QRegularExpression deviceRe(R"(^\s*\[(\d+)\]\s+(.+?)\s*$)");
+    const QRegularExpression kindRe(R"(kind=([A-Za-z0-9_]+))");
+    const QRegularExpression typeRe(R"(type=([A-Za-z0-9_]+))");
+
+    QList<Device> devices;
+    Device current;
+    bool haveCurrent = false;
+    for (const QString &line : output.split('\n')) {
+        const auto deviceMatch = deviceRe.match(line);
+        if (deviceMatch.hasMatch()) {
+            if (haveCurrent)
+                devices.append(current);
+            current = Device{deviceMatch.captured(1).toInt(), deviceMatch.captured(2).trimmed(), {}, {}};
+            haveCurrent = true;
+            continue;
+        }
+        if (!haveCurrent)
+            continue;
+        const auto kindMatch = kindRe.match(line);
+        if (kindMatch.hasMatch())
+            current.kind = kindMatch.captured(1);
+        const auto typeMatch = typeRe.match(line);
+        if (typeMatch.hasMatch())
+            current.type = typeMatch.captured(1);
+    }
+    if (haveCurrent)
+        devices.append(current);
+
+    QStringList infoLines;
+    for (const Device &device : devices) {
+        QString line = QStringLiteral("[%1] %2").arg(device.index).arg(device.name);
+        QStringList attrs;
+        if (!device.kind.isEmpty())
+            attrs << device.kind;
+        if (!device.type.isEmpty())
+            attrs << device.type;
+        if (!attrs.isEmpty())
+            line += " — " + attrs.join(", ");
+        infoLines << line;
+    }
+    m_deviceInfo = infoLines.join('\n');
+
+    QString selectedName;
+    QString selectedKind;
+    QString preferredVulkan;
+    QString preferredNvidia;
+    bool hasVulkan = false;
+    for (const Device &device : devices) {
+        if (device.kind == "vulkan") {
+            hasVulkan = true;
+            if (preferredVulkan.isEmpty())
+                preferredVulkan = device.name;
+            const QString name = device.name.toLower();
+            if (preferredNvidia.isEmpty()
+                && (name.contains("nvidia") || name.contains("geforce") || name.contains("rtx")
+                    || name.contains("gtx"))) {
+                preferredNvidia = device.name;
+            }
+        }
+        if (device.index == m_asrDevice) {
+            selectedName = device.name;
+            selectedKind = device.kind;
+        }
+    }
+
+    const bool requestedVulkan = m_asrBackend == "vulkan";
+    const bool selectedIsVulkan = selectedKind == "vulkan";
+    if (requestedVulkan && m_asrDevice >= 0 && !selectedIsVulkan) {
+        // После обновления драйвера NVIDIA может исчезнуть, и старый индекс
+        // начинает указывать на CPU. Не роняем диктовку: до перезапуска
+        // приложения считаем на CPU.
+        m_asrBackend = "cpu";
+        m_asrDevice = -1;
+        m_computeSummary = "CPU · запасной (GPU недоступен)";
+    } else if (m_asrBackend == "cpu") {
+        m_computeSummary = "CPU · запасной";
+    } else if (m_asrBackend == "auto") {
+        m_computeSummary = preferredNvidia.isEmpty()
+            ? (preferredVulkan.isEmpty() ? "Авто · CPU" : "Авто · " + preferredVulkan)
+            : "Авто · " + preferredNvidia;
+    } else if (requestedVulkan) {
+        m_computeSummary = selectedIsVulkan ? "Vulkan · " + selectedName : "Vulkan · авто";
+    } else {
+        m_computeSummary = m_asrBackend + (selectedName.isEmpty() ? "" : " · " + selectedName);
+    }
+
+    if (!hasVulkan && m_asrBackend == "vulkan")
+        m_computeSummary = "CPU · запасной (Vulkan не найден)";
+
+    emit computeSummaryChanged();
+}
+
 void Backend::start() {
+    m_lastErrorDetails.clear();
     if (m_state == State::Recording) {
         stop();
         return;
@@ -283,7 +457,7 @@ void Backend::finishRecording() {
     transcribe(m_wavPath);
 }
 
-void Backend::transcribe(const QString &wavPath) {
+void Backend::transcribe(const QString &wavPath, bool allowCpuFallback) {
     const QString binary = transcribeBinary();
     if (binary.isEmpty()) {
         setError("Не найден движок распознавания (diktui-transcribe).");
@@ -302,7 +476,7 @@ void Backend::transcribe(const QString &wavPath) {
     m_transcriber = new QProcess(this);
     m_transcriber->setProcessChannelMode(QProcess::SeparateChannels);
     connect(m_transcriber, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-            [this](int exitCode, QProcess::ExitStatus status) {
+            [this, wavPath, allowCpuFallback](int exitCode, QProcess::ExitStatus status) {
                 auto *process = m_transcriber;
                 m_transcriber = nullptr;
                 const QByteArray errors = process ? process->readAllStandardError() : QByteArray();
@@ -314,19 +488,36 @@ void Backend::transcribe(const QString &wavPath) {
                 if (result.open(QIODevice::ReadOnly))
                     text = QString::fromUtf8(result.readAll()).trimmed();
 
-                cleanupFiles();
+                const QString details = QString::fromUtf8(errors).trimmed();
+                m_lastErrorDetails = details;
 
                 if (status != QProcess::NormalExit || exitCode != 0 || text.isEmpty()) {
-                    QString detail = QString::fromUtf8(errors).trimmed();
+                    QString detail = details;
                     const int lastLine = detail.lastIndexOf('\n');
                     if (lastLine >= 0)
                         detail = detail.mid(lastLine + 1).trimmed();
                     if (detail.isEmpty())
                         detail = text.isEmpty() ? "Ничего не распознано." : "Ошибка распознавания.";
+
+                    if (allowCpuFallback && m_asrBackend != "cpu"
+                        && shouldFallbackToCpu(details)) {
+                        m_asrBackend = "cpu";
+                        m_asrDevice = -1;
+                        m_computeSummary = "CPU · запасной (GPU недоступен)";
+                        emit computeSummaryChanged();
+                        setState(State::Transcribing, "GPU недоступен — распознаю на CPU…");
+                        // WAV ещё не удалён: повторяем тот же файл на CPU.
+                        transcribe(wavPath, false);
+                        return;
+                    }
+
+                    cleanupFiles();
                     setError(detail);
                     return;
                 }
 
+                m_lastErrorDetails.clear();
+                cleanupFiles();
                 m_lastText = text;
                 emit lastTextChanged();
                 if (m_autoPaste)
@@ -347,6 +538,14 @@ void Backend::transcribe(const QString &wavPath) {
         m_transcriber = nullptr;
         setError("Не удалось запустить распознавание: " + error);
     }
+}
+
+bool Backend::shouldFallbackToCpu(const QString &details) const {
+    const QString lower = details.toLower();
+    return lower.contains("does not match requested vulkan backend")
+        || lower.contains("no vulkan devices")
+        || (lower.contains("vulkan") && lower.contains("failed to initialize"))
+        || (lower.contains("vulkan") && lower.contains("invalid argument"));
 }
 
 bool Backend::writeWav(const QString &pcmPath, const QString &wavPath, qint64 dataBytes) const {
@@ -579,6 +778,7 @@ void Backend::copyLast() {
 }
 
 void Backend::transcribeFile(const QString &path) {
+    m_lastErrorDetails.clear();
     if (m_state == State::Recording || m_state == State::Transcribing)
         return;
     if (!QFileInfo::exists(path)) {
@@ -621,11 +821,19 @@ QJsonObject Backend::handleCommand(const QString &command) {
         copyLast();
     else if (name == "clear-error")
         clearError();
+    else if (name == "reset")
+        resetEngine();
+    else if (name == "refresh")
+        refreshDevices();
     else if (name == "quit")
         QCoreApplication::quit();
 
     return QJsonObject{{"state", state()},
                        {"status", statusText()},
                        {"text", lastText()},
-                       {"error", errorText()}};
+                       {"error", errorText()},
+                       {"backend", m_asrBackend},
+                       {"device", m_asrDevice},
+                       {"compute", m_computeSummary},
+                       {"devices", m_deviceInfo}};
 }

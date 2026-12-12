@@ -19,6 +19,7 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     property string page: "general"
+    property bool showErrorDetails: false
     readonly property var pages: [
         { id: "general", title: "Общие" },
         { id: "keys", title: "Клавиши" },
@@ -187,7 +188,13 @@ ApplicationWindow {
                         anchors.margins: 12
                         spacing: 2
                         Label { text: "GigaAM v4"; color: theme.accent; font.pixelSize: 12; font.bold: true }
-                        Label { text: "Vulkan · GTX 1650"; color: root.dim; font.pixelSize: 11 }
+                        Label {
+                            text: backend.computeSummary
+                            color: root.dim
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
                     }
                 }
             }
@@ -262,6 +269,55 @@ ApplicationWindow {
                         visible: root.page === "general"
                         Layout.fillWidth: true
                         spacing: 14
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: backend.errorText.length > 0
+                            spacing: 8
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: backend.errorText
+                                color: "#f87171"
+                                wrapMode: Text.Wrap
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Button {
+                                    text: "Сбросить ошибку"
+                                    onClicked: backend.clearError()
+                                }
+                                Button {
+                                    text: "Сбросить движок"
+                                    onClicked: {
+                                        backend.resetEngine()
+                                        root.showErrorDetails = false
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                                Button {
+                                    text: root.showErrorDetails ? "Скрыть" : "Подробнее"
+                                    enabled: backend.errorDetails.length > 0
+                                    onClicked: root.showErrorDetails = !root.showErrorDetails
+                                }
+                            }
+                            TextArea {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: visible ? 120 : 0
+                                visible: root.showErrorDetails && backend.errorDetails.length > 0
+                                text: backend.errorDetails
+                                readOnly: true
+                                wrapMode: TextArea.Wrap
+                                color: "#fca5a5"
+                                font.pixelSize: 11
+                                background: Rectangle {
+                                    radius: 8
+                                    color: "#1f1414"
+                                    border.width: 1
+                                    border.color: "#7f1d1d"
+                                }
+                            }
+                        }
 
                         Card {
                             title: "Диктовка"
@@ -352,13 +408,6 @@ ApplicationWindow {
                             }
                         }
 
-                        Label {
-                            Layout.fillWidth: true
-                            visible: backend.errorText.length > 0
-                            text: backend.errorText
-                            color: "#f87171"
-                            wrapMode: Text.Wrap
-                        }
                     }
 
                     // ---- Keys ----------------------------------------------------
@@ -410,9 +459,38 @@ ApplicationWindow {
                         }
                         Card {
                             title: "Вычисления"
-                            KeyRow { keys: "Бэкенд"; action: "Vulkan, NVIDIA GTX 1650" }
+                            KeyRow { keys: "Движок"; action: backend.computeSummary }
                             KeyRow { keys: "Язык"; action: "русский" }
                             KeyRow { keys: "Сеть"; action: "не используется" }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: backend.deviceInfo.length > 0
+                                text: backend.deviceInfo
+                                color: root.dim
+                                font.pixelSize: 11
+                                wrapMode: Text.WrapAnywhere
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Button {
+                                    text: "Проверить устройства"
+                                    onClicked: backend.refreshDevices()
+                                }
+                                Button {
+                                    text: "Сбросить движок"
+                                    enabled: backend.state !== "recording"
+                                    onClicked: backend.resetEngine()
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: "Если NVIDIA пропала после обновления драйвера, " +
+                                      "Диктуй временно считает на CPU. После перезагрузки " +
+                                      "проверьте устройства снова."
+                                color: root.dim
+                                font.pixelSize: 11
+                                wrapMode: Text.Wrap
+                            }
                         }
                     }
 
