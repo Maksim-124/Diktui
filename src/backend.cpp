@@ -245,12 +245,15 @@ void Backend::applyDevices(const QString &output) {
     QString selectedKind;
     QString preferredVulkan;
     QString preferredNvidia;
+    int preferredVulkanIndex = -1;
     bool hasVulkan = false;
     for (const Device &device : devices) {
         if (device.kind == "vulkan") {
             hasVulkan = true;
-            if (preferredVulkan.isEmpty())
+            if (preferredVulkan.isEmpty()) {
                 preferredVulkan = device.name;
+                preferredVulkanIndex = device.index;
+            }
             const QString name = device.name.toLower();
             if (preferredNvidia.isEmpty()
                 && (name.contains("nvidia") || name.contains("geforce") || name.contains("rtx")
@@ -268,11 +271,16 @@ void Backend::applyDevices(const QString &output) {
     const bool selectedIsVulkan = selectedKind == "vulkan";
     if (requestedVulkan && m_asrDevice >= 0 && !selectedIsVulkan) {
         // После обновления драйвера NVIDIA может исчезнуть, и старый индекс
-        // начинает указывать на CPU. Не роняем диктовку: до перезапуска
-        // приложения считаем на CPU.
-        m_asrBackend = "cpu";
-        m_asrDevice = -1;
-        m_computeSummary = "CPU · запасной (GPU недоступен)";
+        // начинает указывать на CPU. Берём другой Vulkan-девайс, если он есть;
+        // иначе до перезапуска приложения считаем на CPU.
+        if (preferredVulkanIndex >= 0) {
+            m_asrDevice = preferredVulkanIndex;
+            m_computeSummary = "Vulkan · " + preferredVulkan;
+        } else {
+            m_asrBackend = "cpu";
+            m_asrDevice = -1;
+            m_computeSummary = "CPU · запасной (GPU недоступен)";
+        }
     } else if (m_asrBackend == "cpu") {
         m_computeSummary = "CPU · запасной";
     } else if (m_asrBackend == "auto") {
