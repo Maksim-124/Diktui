@@ -1,16 +1,18 @@
 #!/bin/sh
-# Fetch the pinned transcribe.cpp fork with GigaAM-v4 support.
+# Fetch the pinned upstream transcribe.cpp release with GigaAM-v4 support.
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 VENDOR="$ROOT/vendor/transcribe.cpp"
-REMOTE="https://github.com/70sh1/transcribe.cpp.git"
-COMMIT="4d860cd81b0b4cf89973d14e6a42d8891ca47f81"
+REMOTE="https://github.com/handy-computer/transcribe.cpp.git"
+COMMIT="fcdf11ce393741db1bf7a84c9d3b6d74c6684866" # v0.6.0
 
 if [ ! -d "$VENDOR/.git" ]; then
   mkdir -p "$VENDOR"
   git -C "$VENDOR" init -q
   git -C "$VENDOR" remote add origin "$REMOTE"
+else
+  git -C "$VENDOR" remote set-url origin "$REMOTE"
 fi
 
 git -C "$VENDOR" fetch --depth 1 origin "$COMMIT"

@@ -10,6 +10,7 @@ BUILD="$ROOT/build/asr"
 
 cmake -S "$VENDOR" -B "$BUILD" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DTRANSCRIBE_BUILD_TESTS=OFF \
   -DTRANSCRIBE_VULKAN=ON
 cmake --build "$BUILD" -j"$(nproc)"
 
