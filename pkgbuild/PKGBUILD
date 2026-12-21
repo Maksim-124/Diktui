@@ -50,10 +50,10 @@ build() {
   cd "$srcdir/diktui"
   qmake6 diktui.pro
   make
-  # shellcheck disable=SC2046
-  gcc $(pkg-config --cflags gtk4-layer-shell-0 gtk4) -O2 -Wall -Wextra \
+  # shellcheck disable=SC2046,SC2086
+  gcc ${CFLAGS:-} -Wall -Wextra $(pkg-config --cflags gtk4-layer-shell-0 gtk4) \
     -o diktui-glow glow/glow.c \
-    $(pkg-config --libs gtk4-layer-shell-0 gtk4) -lm
+    $(pkg-config --libs gtk4-layer-shell-0 gtk4) ${LDFLAGS:-} -lm
 }
 
 package() {

@@ -3,5 +3,7 @@ vendor/
 models/
 pkgbuild/pkg/
 pkgbuild/src/
+pkgbuild/diktui/
+pkgbuild/transcribe.cpp/
 *.pkg.tar.*
 *.user
