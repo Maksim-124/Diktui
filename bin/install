@@ -1,0 +1,91 @@
+#!/bin/sh
+# Build and install Diktui for the current user or the whole system.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+MODE="user"
+DO_BUILD="yes"
+model_flag=""
+
+usage() {
+  cat <<'EOF'
+Использование: bin/install [--user | --system] [--no-build] [--download-model | --no-model]
+
+Собирает движок и приложение, устанавливает бинарники, ярлык, панель,
+автозапуск и настраивает интеграцию с Omarchy.
+
+По умолчанию ставит всё в ~/.local без sudo.
+  --user              установить для текущего пользователя (по умолчанию)
+  --system            установить бинарники в /usr (нужен sudo)
+  --no-build          не собирать, использовать готовые файлы из build/
+  --download-model    скачать модель без вопроса
+  --no-model          не проверять и не скачивать модель
+  -h, --help          показать эту справку
+EOF
+}
+
+die() {
+  echo "Ошибка: $*" >&2
+  exit 1
+}
+
+warn() {
+  echo "Внимание: $*" >&2
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --user) MODE="user" ;;
+    --system) MODE="system" ;;
+    --no-build) DO_BUILD="no" ;;
+    --download-model|--no-model) model_flag="$1" ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "неизвестный аргумент: $1 (см. --help)" ;;
+  esac
+  shift
+done
+
+if [ "$MODE" = "system" ] && [ "$(id -u)" -eq 0 ]; then
+  die "запустите скрипт без sudo: он сам вызовет sudo для системных файлов."
+fi
+
+if [ "$DO_BUILD" = "yes" ]; then
+  "$ROOT/bin/build-asr"
+  "$ROOT/bin/build"
+fi
+
+for file in "$ROOT/build/diktui" "$ROOT/build/asr/bin/transcribe-cli" "$ROOT/build/diktui-glow"; do
+  [ -x "$file" ] || die "не найден $file. Запустите установку без --no-build."
+done
+
+if [ "$MODE" = "system" ]; then
+  command -v sudo >/dev/null 2>&1 || die "для --system нужен sudo."
+  BINDIR="/usr/bin"
+  sudo install -Dm755 "$ROOT/build/diktui" "$BINDIR/diktui"
+  sudo install -Dm755 "$ROOT/build/asr/bin/transcribe-cli" "$BINDIR/diktui-transcribe"
+  sudo install -Dm755 "$ROOT/build/diktui-glow" "/usr/lib/diktui/diktui-glow"
+  sudo install -Dm755 "$ROOT/integration/omarchy-dictation-diktui" "$BINDIR/omarchy-dictation-diktui"
+  sudo install -Dm644 "$ROOT/integration/diktui.desktop" "/usr/share/applications/diktui.desktop"
+  sudo install -Dm644 "$ROOT/src/icons/diktui.svg" "/usr/share/icons/hicolor/scalable/apps/diktui.svg"
+  DIKTUI_BIN="$BINDIR/diktui"
+  echo "Установлены системные бинарники в $BINDIR и /usr/lib/diktui."
+else
+  BINDIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
+  mkdir -p "$BINDIR"
+  install -Dm755 "$ROOT/build/diktui" "$BINDIR/diktui"
+  install -Dm755 "$ROOT/build/asr/bin/transcribe-cli" "$BINDIR/diktui-transcribe"
+  install -Dm755 "$ROOT/build/diktui-glow" "$BINDIR/diktui-glow"
+  install -Dm755 "$ROOT/integration/omarchy-dictation-diktui" "$BINDIR/omarchy-dictation-diktui"
+  DIKTUI_BIN="$BINDIR/diktui"
+  case ":$PATH:" in
+    *":$BINDIR:"*) ;;
+    *) warn "$BINDIR не в PATH. Добавьте его в PATH или используйте полный путь к diktui." ;;
+  esac
+  echo "Установлены бинарники в $BINDIR."
+fi
+
+if [ -n "$model_flag" ]; then
+  "$ROOT/bin/setup-user" --diktui "$DIKTUI_BIN" "$model_flag"
+else
+  "$ROOT/bin/setup-user" --diktui "$DIKTUI_BIN"
+fi

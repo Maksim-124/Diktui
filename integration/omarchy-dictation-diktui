@@ -1,8 +1,12 @@
 #!/bin/sh
 # Omarchy dictation adapter for Diktui.
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+DIKTUI="${DIKTUI_BIN:-$DIR/diktui}"
+[ -x "$DIKTUI" ] || DIKTUI=diktui
+
 case "${1:-}" in
-  start) exec diktui start ;;
-  stop) exec diktui stop ;;
-  toggle) exec diktui toggle ;;
+  start) exec "$DIKTUI" start ;;
+  stop) exec "$DIKTUI" stop ;;
+  toggle) exec "$DIKTUI" toggle ;;
   *) echo "Usage: omarchy-dictation-diktui <start|stop|toggle>" >&2; exit 1 ;;
 esac

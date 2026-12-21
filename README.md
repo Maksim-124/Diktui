@@ -36,7 +36,48 @@ omarchy-pkg-add pipewire-pulse wl-clipboard wtype \
   gtk4 gtk4-layer-shell
 ```
 
-## Сборка
+## Установка
+
+### 1. Скрипт из репозитория
+
+Для текущего пользователя, без `sudo`:
+
+```sh
+./bin/install
+```
+
+В систему:
+
+```sh
+./bin/install --system
+```
+
+Скрипт собирает движок и приложение, устанавливает бинарники, адаптер Omarchy, ярлык, иконку, `hotkeys.lua`, панель и автозапуск. Если модели ещё нет, предложит её скачать. В конце покажет строки для `~/.config/hypr/bindings.lua` и команду `hyprctl reload`. Файл `bindings.lua` скрипт не меняет.
+
+Опции: `--no-build` (использовать готовые файлы из `build/`), `--no-model` (не скачивать модель), `--download-model` (скачать без вопроса).
+
+Удаление:
+
+```sh
+./bin/uninstall          # модель остаётся
+./bin/uninstall --purge  # удалить модель и данные
+```
+
+Если ставили с `--system`, добавьте `--system` и при удалении.
+
+### 2. Пакет для Arch/Omarchy
+
+```sh
+cd pkgbuild
+makepkg -si
+diktui-setup
+```
+
+Пакет ставит приложение, движок, адаптер и файлы интеграции в `/usr`. Команда `diktui-setup` скачивает модель и настраивает `hotkeys.lua`, панель, ярлык и автозапуск для текущего пользователя.
+
+Удалить пакет: `sudo pacman -R diktui`.
+
+## Сборка вручную
 
 1. Собрать движок распознавания:
 
@@ -78,7 +119,7 @@ bin/test-asr vendor/transcribe.cpp/samples/ru.wav
 
 ## Запуск
 
-Из папки проекта:
+После установки приложение запускается командой `diktui`. Из папки проекта без установки:
 
 ```sh
 ./build/diktui          # открыть настройки
@@ -88,12 +129,12 @@ bin/test-asr vendor/transcribe.cpp/samples/ru.wav
 Чтобы приложение работало в фоне:
 
 ```sh
-setsid ./build/diktui >/tmp/diktui.log 2>&1 &
+setsid diktui >/tmp/diktui.log 2>&1 &
 ```
 
 `Диктуй` работает в одном экземпляре: команды из терминала сами находят запущенный процесс или запускают его.
 
-Для диктовки с Mouse 5 нужно установить бинд Hyprland и адаптер Omarchy. Инструкция лежит в [integration/README.md](integration/README.md). Без интеграции можно нажимать «Начать запись» в окне настроек или вызывать `./build/diktui start` и `./build/diktui stop`.
+Для диктовки с Mouse 5 нужен бинд Hyprland, для штатных клавиш Omarchy — адаптер `omarchy-dictation-diktui`. Установщик и `diktui-setup` ставят нужные файлы и печатают оставшиеся команды. Ручные шаги описаны в [integration/README.md](integration/README.md). Без интеграции можно нажимать «Начать запись» в окне настроек или вызывать `diktui start` и `diktui stop`.
 
 Команды:
 
@@ -115,7 +156,7 @@ setsid ./build/diktui >/tmp/diktui.log 2>&1 &
 
 ## Интеграция с Omarchy
 
-В папке [integration](integration/README.md) лежат файлы для установки в систему:
+Обычно файлы интеграции ставит `./bin/install` или `diktui-setup` после установки пакета. Ручная установка описана в [integration/README.md](integration/README.md).
 
 - адаптер `omarchy-dictation-diktui` для штатных клавиш Omarchy;
 - бинд Mouse 5 и правила Hyprland;
@@ -126,8 +167,9 @@ setsid ./build/diktui >/tmp/diktui.log 2>&1 &
 
 - `src/` — приложение на Qt 6;
 - `glow/` — рамка записи на GTK4 layer-shell;
-- `bin/` — сборка, загрузка движка и проверка;
-- `integration/` — файлы интеграции с Omarchy.
+- `bin/` — установка, удаление, сборка, загрузка движка и проверка;
+- `integration/` — файлы интеграции с Omarchy;
+- `pkgbuild/` — PKGBUILD для сборки пакета Arch/Omarchy.
 
 Папки `vendor/` и `build/` создаются скриптами и в репозиторий не входят.
 

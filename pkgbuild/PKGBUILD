@@ -1,0 +1,74 @@
+# Maintainer: Maksim-124 <215278284+Maksim-124@users.noreply.github.com>
+
+pkgname=diktui
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Локальная диктовка для Omarchy на GigaAM v4"
+arch=('x86_64')
+url="https://github.com/Maksim-124/Diktui"
+license=('MIT')
+depends=(
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-svg'
+  'gtk4'
+  'gtk4-layer-shell'
+  'hyprland'
+  'pipewire-pulse'
+  'wl-clipboard'
+  'wtype'
+  'vulkan-icd-loader'
+  'curl'
+)
+makedepends=(
+  'cmake'
+  'ninja'
+  'gcc'
+  'pkgconf'
+  'git'
+  'shaderc'
+  'vulkan-headers'
+  'spirv-headers'
+)
+optdepends=(
+  'omarchy: адаптер диктовки, панель в баре и правила Hyprland'
+)
+install=diktui.install
+source=(
+  "diktui::git+https://github.com/Maksim-124/Diktui.git#tag=v$pkgver"
+  "transcribe.cpp::git+https://github.com/handy-computer/transcribe.cpp.git#commit=fcdf11ce393741db1bf7a84c9d3b6d74c6684866"
+)
+sha256sums=('SKIP' 'SKIP')
+
+build() {
+  cmake -S "$srcdir/transcribe.cpp" -B "$srcdir/build-asr" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DTRANSCRIBE_BUILD_TESTS=OFF \
+    -DTRANSCRIBE_VULKAN=ON
+  cmake --build "$srcdir/build-asr"
+
+  cd "$srcdir/diktui"
+  qmake6 diktui.pro
+  make
+  # shellcheck disable=SC2046
+  gcc $(pkg-config --cflags gtk4-layer-shell-0 gtk4) -O2 -Wall -Wextra \
+    -o diktui-glow glow/glow.c \
+    $(pkg-config --libs gtk4-layer-shell-0 gtk4) -lm
+}
+
+package() {
+  cd "$srcdir/diktui"
+  install -Dm755 diktui "$pkgdir/usr/bin/diktui"
+  install -Dm755 "$srcdir/build-asr/bin/transcribe-cli" "$pkgdir/usr/bin/diktui-transcribe"
+  install -Dm755 diktui-glow "$pkgdir/usr/lib/diktui/diktui-glow"
+  install -Dm755 integration/omarchy-dictation-diktui "$pkgdir/usr/bin/omarchy-dictation-diktui"
+  install -Dm755 bin/setup-user "$pkgdir/usr/bin/diktui-setup"
+  install -Dm644 integration/diktui.desktop "$pkgdir/usr/share/applications/diktui.desktop"
+  install -Dm644 src/icons/diktui.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/diktui.svg"
+  install -Dm644 integration/hotkeys.lua "$pkgdir/usr/share/diktui/hotkeys.lua"
+  install -Dm644 integration/panel/manifest.json "$pkgdir/usr/share/diktui/panel/manifest.json"
+  install -Dm644 integration/panel/Panel.qml "$pkgdir/usr/share/diktui/panel/Panel.qml"
+  install -Dm644 integration/diktui-autostart.desktop "$pkgdir/usr/share/diktui/diktui-autostart.desktop"
+  install -Dm644 integration/diktui.desktop "$pkgdir/usr/share/diktui/diktui.desktop"
+  install -Dm644 src/icons/diktui.svg "$pkgdir/usr/share/diktui/diktui.svg"
+}

@@ -1,0 +1,34 @@
+pkgbase = diktui
+	pkgdesc = Локальная диктовка для Omarchy на GigaAM v4
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/Maksim-124/Diktui
+	install = diktui.install
+	arch = x86_64
+	license = MIT
+	makedepends = cmake
+	makedepends = ninja
+	makedepends = gcc
+	makedepends = pkgconf
+	makedepends = git
+	makedepends = shaderc
+	makedepends = vulkan-headers
+	makedepends = spirv-headers
+	depends = qt6-base
+	depends = qt6-declarative
+	depends = qt6-svg
+	depends = gtk4
+	depends = gtk4-layer-shell
+	depends = hyprland
+	depends = pipewire-pulse
+	depends = wl-clipboard
+	depends = wtype
+	depends = vulkan-icd-loader
+	depends = curl
+	optdepends = omarchy: адаптер диктовки, панель в баре и правила Hyprland
+	source = diktui::git+https://github.com/Maksim-124/Diktui.git#tag=v0.1.0
+	source = transcribe.cpp::git+https://github.com/handy-computer/transcribe.cpp.git#commit=fcdf11ce393741db1bf7a84c9d3b6d74c6684866
+	sha256sums = SKIP
+	sha256sums = SKIP
+
+pkgname = diktui

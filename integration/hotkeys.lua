@@ -13,11 +13,11 @@ o.window("diktui", { float = true, center = true, size = { 960, 660 } })
 hl.unbind("mouse:276")
 
 hl.bind("mouse:276", function()
-  hl.exec_cmd(diktui .. " start")
+  hl.exec_cmd("'" .. diktui .. "' start")
 end, { description = "Diktui: start" })
 
 hl.bind("mouse:276", function()
-  hl.exec_cmd(diktui .. " stop")
+  hl.exec_cmd("'" .. diktui .. "' stop")
 end, {
   description = "Diktui: stop",
   release = true,

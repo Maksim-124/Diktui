@@ -1,0 +1,109 @@
+#!/bin/sh
+# Remove Diktui binaries and per-user integration files.
+set -eu
+
+MODE="user"
+PURGE="no"
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+
+usage() {
+  cat <<'EOF'
+Использование: bin/uninstall [--user | --system] [--purge]
+
+Удаляет бинарники Диктуя и файлы интеграции для текущего пользователя:
+hotkeys.lua, панель, ярлык, иконку и автозапуск. Файл
+~/.config/hypr/bindings.lua не изменяется — строки из него нужно убрать вручную.
+
+  --user       удалить бинарники из ~/.local/bin (по умолчанию)
+  --system     удалить системные бинарники из /usr (нужен sudo)
+  --purge      также удалить скачанную модель и ~/.config/diktui
+  -h, --help   показать эту справку
+EOF
+}
+
+die() {
+  echo "Ошибка: $*" >&2
+  exit 1
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --user) MODE="user" ;;
+    --system) MODE="system" ;;
+    --purge) PURGE="yes" ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "неизвестный аргумент: $1 (см. --help)" ;;
+  esac
+  shift
+done
+
+if [ "$MODE" = "system" ] && [ "$(id -u)" -eq 0 ]; then
+  die "запустите скрипт без sudo: он сам вызовет sudo для системных файлов."
+fi
+
+if [ "$MODE" = "system" ]; then
+  command -v sudo >/dev/null 2>&1 || die "для --system нужен sudo."
+  sudo rm -f \
+    "/usr/bin/diktui" \
+    "/usr/bin/diktui-transcribe" \
+    "/usr/bin/omarchy-dictation-diktui" \
+    "/usr/lib/diktui/diktui-glow" \
+    "/usr/share/applications/diktui.desktop" \
+    "/usr/share/icons/hicolor/scalable/apps/diktui.svg"
+  sudo rmdir "/usr/lib/diktui" 2>/dev/null || true
+  echo "Удалены системные бинарники и ярлык."
+else
+  BINDIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
+  rm -f \
+    "$BINDIR/diktui" \
+    "$BINDIR/diktui-transcribe" \
+    "$BINDIR/diktui-glow" \
+    "$BINDIR/omarchy-dictation-diktui"
+  echo "Удалены бинарники из $BINDIR."
+fi
+
+if command -v omarchy >/dev/null 2>&1; then
+  if omarchy plugin list 2>/dev/null | awk '$1 == "diktui.panel" && $2 == "enabled" {found=1} END {exit !found}'; then
+    echo "Панель была включена. Отключите её и перезапустите оболочку:"
+    echo "  omarchy plugin disable diktui.panel"
+    echo "  omarchy restart shell"
+  fi
+fi
+
+rm -rf "$CONFIG_DIR/omarchy/plugins/diktui-panel"
+rm -f "$CONFIG_DIR/autostart/diktui.desktop"
+rm -f "$DATA_DIR/applications/diktui.desktop"
+rm -f "$DATA_DIR/icons/hicolor/scalable/apps/diktui.svg"
+rm -f "$CONFIG_DIR/diktui/hotkeys.lua"
+
+if [ "$PURGE" = "yes" ]; then
+  rm -rf "$CONFIG_DIR/diktui" "$DATA_DIR/diktui"
+  echo "Удалены модель и данные в $DATA_DIR/diktui."
+else
+  rmdir "$CONFIG_DIR/diktui" 2>/dev/null || true
+  echo "Модель оставлена: $DATA_DIR/diktui/models/gigaam-v4-e2e-rnnt-Q8_0.gguf"
+  echo "Для полного удаления вместе с моделью запустите с --purge."
+fi
+
+bindings_file="$CONFIG_DIR/hypr/bindings.lua"
+if [ -f "$bindings_file" ] && grep -q 'diktui/hotkeys.lua' "$bindings_file"; then
+  echo
+  echo "Удалите из $bindings_file строки:"
+  cat <<'EOF'
+
+-- Diktui managed shortcuts BEGIN
+dofile((os.getenv("HOME") or "") .. "/.config/diktui/hotkeys.lua")
+-- Diktui managed shortcuts END
+EOF
+  echo "Затем выполните: hyprctl reload"
+fi
+
+if command -v omarchy-default-dictation >/dev/null 2>&1; then
+  if [ "$(omarchy-default-dictation 2>/dev/null || true)" = "diktui" ]; then
+    echo
+    echo "Диктуй сейчас выбран системной диктовкой Omarchy. Переключите её:"
+    echo "  omarchy-dictation-use superwhisper   # или другой backend"
+  fi
+fi

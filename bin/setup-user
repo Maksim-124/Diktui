@@ -1,0 +1,245 @@
+#!/bin/sh
+# Configure Diktui for the current user: model, hotkeys, panel and autostart.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+MODEL_URL="https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/main/gigaam-v4-e2e-rnnt-Q8_0.gguf"
+MODEL_SHA="debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29"
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+MODEL_DIR="$DATA_DIR/diktui/models"
+MODEL_PATH="$MODEL_DIR/gigaam-v4-e2e-rnnt-Q8_0.gguf"
+
+diktui_bin="${DIKTUI_BIN:-}"
+download_model=""
+
+usage() {
+  cat <<'EOF'
+Использование: diktui-setup [--diktui PATH] [--download-model | --no-model]
+
+Настраивает Диктуй для текущего пользователя:
+- проверяет или скачивает модель GigaAM v4;
+- устанавливает hotkeys.lua с путём к diktui;
+- копирует панель в ~/.config/omarchy/plugins/diktui-panel;
+- ставит ярлык, иконку и автозапуск;
+- печатает строки, которые нужно добавить в ~/.config/hypr/bindings.lua.
+
+Опции:
+  --diktui PATH       путь к установленному бинарнику diktui
+  --download-model    скачать модель без вопроса
+  --no-model          не проверять и не скачивать модель
+  -h, --help          показать эту справку
+EOF
+}
+
+die() {
+  echo "Ошибка: $*" >&2
+  exit 1
+}
+
+warn() {
+  echo "Внимание: $*" >&2
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --download-model) download_model="yes" ;;
+    --no-model) download_model="no" ;;
+    --diktui)
+      [ $# -ge 2 ] || die "для --diktui нужен путь"
+      diktui_bin="$2"
+      shift
+      ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "неизвестный аргумент: $1 (см. --help)" ;;
+  esac
+  shift
+done
+
+if [ -z "$diktui_bin" ]; then
+  if command -v diktui >/dev/null 2>&1; then
+    diktui_bin="$(command -v diktui)"
+  elif [ -x "$HOME/.local/bin/diktui" ]; then
+    diktui_bin="$HOME/.local/bin/diktui"
+  elif [ -x "$ROOT/build/diktui" ]; then
+    diktui_bin="$ROOT/build/diktui"
+  else
+    die "не найден diktui. Установите приложение (bin/install) или укажите --diktui PATH."
+  fi
+fi
+[ -x "$diktui_bin" ] || die "diktui не исполняется: $diktui_bin"
+
+if [ -f "$ROOT/integration/hotkeys.lua" ] && [ -d "$ROOT/integration/panel" ]; then
+  HOTKEYS_SRC="$ROOT/integration/hotkeys.lua"
+  PANEL_SRC="$ROOT/integration/panel"
+  AUTOSTART_SRC="$ROOT/integration/diktui-autostart.desktop"
+  DESKTOP_SRC="$ROOT/integration/diktui.desktop"
+  ICON_SRC="$ROOT/src/icons/diktui.svg"
+elif [ -f "$ROOT/share/diktui/hotkeys.lua" ] && [ -d "$ROOT/share/diktui/panel" ]; then
+  HOTKEYS_SRC="$ROOT/share/diktui/hotkeys.lua"
+  PANEL_SRC="$ROOT/share/diktui/panel"
+  AUTOSTART_SRC="$ROOT/share/diktui/diktui-autostart.desktop"
+  DESKTOP_SRC="$ROOT/share/diktui/diktui.desktop"
+  ICON_SRC="$ROOT/share/diktui/diktui.svg"
+else
+  die "не найдены файлы интеграции (integration/ или /usr/share/diktui)."
+fi
+
+sha_ok() {
+  [ -f "$1" ] || return 1
+  [ "$(sha256sum "$1" | awk '{print $1}')" = "$MODEL_SHA" ]
+}
+
+download_file() {
+  command -v curl >/dev/null 2>&1 || die "для скачивания модели нужен curl."
+  mkdir -p "$MODEL_DIR"
+  tmp="$MODEL_PATH.part"
+  rm -f "$tmp"
+  echo "Скачиваю модель GigaAM v4 (243 МиБ)..."
+  if ! curl -fL --retry 3 --progress-bar -o "$tmp" "$MODEL_URL"; then
+    rm -f "$tmp"
+    die "не удалось скачать модель."
+  fi
+  if ! sha_ok "$tmp"; then
+    rm -f "$tmp"
+    die "SHA-256 скачанной модели не совпадает с ожидаемым."
+  fi
+  mv -f "$tmp" "$MODEL_PATH"
+  echo "Модель сохранена: $MODEL_PATH"
+}
+
+model_state="missing"
+if [ -f "$MODEL_PATH" ]; then
+  if sha_ok "$MODEL_PATH"; then
+    model_state="ok"
+  else
+    model_state="bad"
+  fi
+fi
+
+if [ "$model_state" = "ok" ]; then
+  echo "Модель уже на месте: $MODEL_PATH"
+elif [ "$download_model" = "no" ]; then
+  [ "$model_state" = "bad" ] && warn "файл модели не совпадает с SHA-256: $MODEL_PATH"
+  echo "Модель не проверялась. Скачать её можно вручную:"
+  echo "  mkdir -p \"$MODEL_DIR\""
+  echo "  curl -L -o \"$MODEL_PATH\" \"$MODEL_URL\""
+else
+  do_download="no"
+  if [ "$download_model" = "yes" ]; then
+    do_download="yes"
+  elif [ -t 0 ]; then
+    if [ "$model_state" = "bad" ]; then
+      printf 'Файл модели повреждён. Перекачать GigaAM v4 (243 МиБ)? [Y/n] '
+    else
+      printf 'Скачать модель GigaAM v4 (243 МиБ)? [Y/n] '
+    fi
+    read -r reply || reply="n"
+    case "$reply" in
+      ""|y|Y|yes|YES|д|Д|да|Да|ДА) do_download="yes" ;;
+    esac
+  fi
+  if [ "$do_download" = "yes" ]; then
+    download_file
+  else
+    [ "$model_state" = "bad" ] && warn "файл модели не совпадает с SHA-256: $MODEL_PATH"
+    echo "Модель не скачана. Скачайте её позже:"
+    echo "  mkdir -p \"$MODEL_DIR\""
+    echo "  curl -L -o \"$MODEL_PATH\" \"$MODEL_URL\""
+  fi
+fi
+
+# Hotkeys for Hyprland, with the actual path to the installed binary.
+mkdir -p "$CONFIG_DIR/diktui"
+lua_path=$(printf '%s' "$diktui_bin" | sed 's/\\/\\\\/g; s/"/\\"/g')
+LUA_PATH="$lua_path" awk '
+  /^local diktui = "diktui"$/ {
+    print "local diktui = \"" ENVIRON["LUA_PATH"] "\""
+    next
+  }
+  { print }
+' "$HOTKEYS_SRC" > "$CONFIG_DIR/diktui/hotkeys.lua"
+chmod 644 "$CONFIG_DIR/diktui/hotkeys.lua"
+
+bindings_file="$CONFIG_DIR/hypr/bindings.lua"
+bindings_connected="no"
+if [ -f "$bindings_file" ] && grep -q 'diktui/hotkeys.lua' "$bindings_file"; then
+  bindings_connected="yes"
+fi
+
+# Panel plugin files. Enabling is done through Omarchy's own command if possible.
+plugin_dir="$CONFIG_DIR/omarchy/plugins/diktui-panel"
+mkdir -p "$plugin_dir"
+install -m644 "$PANEL_SRC/manifest.json" "$plugin_dir/manifest.json"
+install -m644 "$PANEL_SRC/Panel.qml" "$plugin_dir/Panel.qml"
+
+panel_state="файлы установлены"
+if command -v omarchy >/dev/null 2>&1; then
+  if omarchy plugin list 2>/dev/null | awk '$1 == "diktui.panel" && $2 == "enabled" {found=1} END {exit !found}'; then
+    panel_state="уже включена"
+  elif omarchy plugin enable diktui.panel right >/dev/null 2>&1; then
+    panel_state="включена в баре"
+  else
+    panel_state="файлы установлены, включите вручную: omarchy plugin enable diktui.panel right"
+  fi
+fi
+
+# Desktop entry, icon and autostart.
+case "$diktui_bin" in
+  *" "*) desktop_bin="\"$diktui_bin\"" ;;
+  *) desktop_bin="$diktui_bin" ;;
+esac
+
+render_desktop() {
+  src="$1"
+  dst="$2"
+  exec_line="$3"
+  mkdir -p "$(dirname "$dst")"
+  EXEC_LINE="$exec_line" awk '
+    /^Exec=/ { print ENVIRON["EXEC_LINE"]; next }
+    { print }
+  ' "$src" > "$dst"
+  chmod 644 "$dst"
+}
+
+render_desktop "$DESKTOP_SRC" "$DATA_DIR/applications/diktui.desktop" "Exec=$desktop_bin show"
+render_desktop "$AUTOSTART_SRC" "$CONFIG_DIR/autostart/diktui.desktop" "Exec=$desktop_bin"
+mkdir -p "$DATA_DIR/icons/hicolor/scalable/apps"
+install -m644 "$ICON_SRC" "$DATA_DIR/icons/hicolor/scalable/apps/diktui.svg"
+
+echo
+echo "Диктуй настроен."
+echo "  приложение: $diktui_bin"
+echo "  hotkeys:    $CONFIG_DIR/diktui/hotkeys.lua"
+echo "  панель:     $panel_state"
+echo "  ярлык:      $DATA_DIR/applications/diktui.desktop"
+echo "  автозапуск: $CONFIG_DIR/autostart/diktui.desktop"
+
+if [ "$bindings_connected" = "yes" ]; then
+  echo
+  echo "Бинд Mouse 5 уже подключён в $bindings_file."
+  echo "После установки или обновления выполните: hyprctl reload"
+else
+  echo
+  echo "Подключите бинды Hyprland. Добавьте в $bindings_file:"
+  cat <<'EOF'
+
+-- Diktui managed shortcuts BEGIN
+dofile((os.getenv("HOME") or "") .. "/.config/diktui/hotkeys.lua")
+-- Diktui managed shortcuts END
+EOF
+  echo "Затем выполните: hyprctl reload"
+fi
+
+if command -v omarchy-dictation-use >/dev/null 2>&1; then
+  current_dictation="$(omarchy-default-dictation 2>/dev/null || true)"
+  if [ "$current_dictation" = "diktui" ]; then
+    echo "Системная диктовка Omarchy: уже diktui."
+  else
+    echo
+    echo "Чтобы сделать Диктуй системной диктовкой Omarchy:"
+    echo "  omarchy-dictation-use diktui"
+  fi
+fi
