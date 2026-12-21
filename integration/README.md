@@ -8,18 +8,18 @@
 После сборки:
 
 ```sh
-install -Dm755 build/diktui /usr/bin/diktui
-install -Dm755 build/diktui-glow /usr/lib/diktui/diktui-glow
-install -Dm755 build/asr/bin/transcribe-cli /usr/bin/diktui-transcribe
+sudo install -Dm755 build/diktui /usr/bin/diktui
+sudo install -Dm755 build/diktui-glow /usr/lib/diktui/diktui-glow
+sudo install -Dm755 build/asr/bin/transcribe-cli /usr/bin/diktui-transcribe
 ```
 
-`diktui-transcribe` и `diktui-glow` можно также положить в `~/.local/bin`
+Без установки в систему все три бинарника можно положить в `~/.local/bin`
 и добавить его в `PATH`.
 
 ## 2. Адаптер Omarchy
 
 ```sh
-install -Dm755 integration/omarchy-dictation-diktui /usr/bin/omarchy-dictation-diktui
+sudo install -Dm755 integration/omarchy-dictation-diktui /usr/bin/omarchy-dictation-diktui
 omarchy-dictation-use diktui
 ```
 
