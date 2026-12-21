@@ -457,8 +457,9 @@ void Backend::finishRecording() {
     }
     QFile::remove(m_pcmPath);
     if (qEnvironmentVariableIsSet("DIKTUI_KEEP_AUDIO")) {
-        QFile::remove("/tmp/opencode/diktui-last.wav");
-        QFile::copy(m_wavPath, "/tmp/opencode/diktui-last.wav");
+        const QString keepPath = QDir::tempPath() + "/diktui-last.wav";
+        QFile::remove(keepPath);
+        QFile::copy(m_wavPath, keepPath);
     }
 
     setState(State::Transcribing, "Распознавание…");
