@@ -62,6 +62,7 @@ Backend::Backend(Theme &theme, QObject *parent)
     // Vulkan-устройством. После обновления драйвера NVIDIA может пропасть,
     // и тогда индекс 1 указывает уже на CPU.
     QTimer::singleShot(0, this, &Backend::refreshDevices);
+    QTimer::singleShot(0, this, &Backend::refreshMicrophones);
 }
 
 Backend::~Backend() {
@@ -377,6 +378,139 @@ void Backend::applyDevices(const QString &output) {
     }
 
     emit computeSummaryChanged();
+}
+
+void Backend::refreshMicrophones() {
+    if (m_microphonesRefreshing)
+        return;
+
+    const QString pactl = QStandardPaths::findExecutable("pactl");
+    if (pactl.isEmpty()) {
+        m_microphoneError = "Не найден pactl. Проверьте libpulse.";
+        m_microphones = QVariantList{QVariantMap{{"name", ""}, {"description", "Системный микрофон"}}};
+        emit microphonesChanged();
+        return;
+    }
+
+    m_microphonesRefreshing = true;
+    auto *process = new QProcess(this);
+    process->setProcessChannelMode(QProcess::MergedChannels);
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("LC_ALL", "C");
+    process->setProcessEnvironment(environment);
+
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+            [this, process](int code, QProcess::ExitStatus status) {
+                m_microphonesRefreshing = false;
+                const QString output = QString::fromUtf8(process->readAll());
+                process->deleteLater();
+                if (code != 0 || status != QProcess::NormalExit) {
+                    m_microphoneError = "Не удалось получить список микрофонов.";
+                    m_microphones = QVariantList{QVariantMap{{"name", ""}, {"description", "Системный микрофон"}}};
+                    emit microphonesChanged();
+                    return;
+                }
+                applyMicrophones(output);
+            });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_microphonesRefreshing = false;
+        m_microphoneError = "Не удалось запустить pactl.";
+        m_microphones = QVariantList{QVariantMap{{"name", ""}, {"description", "Системный микрофон"}}};
+        process->deleteLater();
+        emit microphonesChanged();
+    });
+
+    process->start(pactl, {"list", "sources"});
+    QTimer::singleShot(5000, process, [process] {
+        if (process->state() != QProcess::NotRunning)
+            process->kill();
+    });
+}
+
+void Backend::applyMicrophones(const QString &output) {
+    struct Source {
+        QString name;
+        QString description;
+        bool monitor = false;
+    };
+
+    QList<Source> sources;
+    Source current;
+    bool inSource = false;
+    for (const QString &line : output.split('\n')) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith("Source #")) {
+            if (inSource && !current.name.isEmpty())
+                sources.append(current);
+            current = Source{};
+            inSource = true;
+            continue;
+        }
+        if (!inSource)
+            continue;
+        if (trimmed.startsWith("Name:")) {
+            current.name = trimmed.mid(5).trimmed();
+        } else if (trimmed.startsWith("Description:")) {
+            current.description = trimmed.mid(12).trimmed();
+        } else if (trimmed.startsWith("Monitor of Sink:")) {
+            const QString sink = trimmed.mid(16).trimmed();
+            if (!sink.isEmpty() && sink != "n/a")
+                current.monitor = true;
+        }
+    }
+    if (inSource && !current.name.isEmpty())
+        sources.append(current);
+
+    QVariantList list;
+    list.append(QVariantMap{{"name", ""}, {"description", "Системный микрофон"}});
+    QStringList seen;
+    for (const Source &source : sources) {
+        if (source.monitor || source.name.endsWith(".monitor") || seen.contains(source.name))
+            continue;
+        seen.append(source.name);
+        list.append(QVariantMap{{"name", source.name},
+                                {"description", source.description.isEmpty() ? source.name : source.description}});
+    }
+
+    m_microphones = list;
+    m_microphoneError.clear();
+    emit microphonesChanged();
+}
+
+bool Backend::writeConfigValue(const QString &key, const QJsonValue &value) {
+    QFile config(m_configPath);
+    QJsonObject settings;
+    if (config.exists()) {
+        if (!config.open(QIODevice::ReadOnly))
+            return false;
+        const auto doc = QJsonDocument::fromJson(config.readAll());
+        if (!doc.isObject())
+            return false;
+        settings = doc.object();
+        config.close();
+    }
+    settings.insert(key, value);
+    const auto bytes = QJsonDocument(settings).toJson();
+    QSaveFile file(m_configPath);
+    if (!QDir().mkpath(QFileInfo(m_configPath).absolutePath()) || !file.open(QIODevice::WriteOnly)
+        || file.write(bytes) != bytes.size() || !file.commit())
+        return false;
+    return true;
+}
+
+bool Backend::setInputDevice(const QString &name) {
+    if (m_state == State::Recording || m_state == State::Transcribing)
+        return false;
+    const QString device = name.trimmed();
+    if (device == m_inputDevice)
+        return true;
+    if (!writeConfigValue("inputDevice", device))
+        return false;
+    m_inputDevice = device;
+    emit inputDeviceChanged();
+    return true;
 }
 
 void Backend::start() {
@@ -777,20 +911,7 @@ QString Backend::glowBinary() const {
 bool Backend::moveIndicator(int x, int y) {
     const QPoint pos(qBound(0, x, 1000), qBound(0, y, 1000));
     if (pos == m_indicatorPosition) return true;
-    QFile config(m_configPath);
-    QJsonObject settings;
-    if (config.exists()) {
-        if (!config.open(QIODevice::ReadOnly)) return false;
-        const auto doc = QJsonDocument::fromJson(config.readAll());
-        if (!doc.isObject()) return false;
-        settings = doc.object();
-        config.close();
-    }
-    settings.insert("indicatorPosition", QJsonObject{{"x", pos.x()}, {"y", pos.y()}});
-    const auto bytes = QJsonDocument(settings).toJson();
-    QSaveFile file(m_configPath);
-    if (!QDir().mkpath(QFileInfo(m_configPath).absolutePath()) || !file.open(QIODevice::WriteOnly)
-        || file.write(bytes) != bytes.size() || !file.commit()) return false;
+    if (!writeConfigValue("indicatorPosition", QJsonObject{{"x", pos.x()}, {"y", pos.y()}})) return false;
     m_indicatorPosition = pos;
     emit indicatorPositionChanged();
     if (m_state == State::Recording || (m_state == State::Transcribing && m_glow))
@@ -887,7 +1008,7 @@ void Backend::configure(const QString &action, bool enabled) {
         auto manifest = resource("manifest.json");
         if (app == "diktui-testing") {
             panel.replace("diktui.panel", "diktui.testing").replace("\"diktui\"", "\"diktui-testing\"");
-            manifest.replace("diktui.panel", "diktui.testing").replace("Диктуй", "Диктуй · Тест");
+            manifest.replace("diktui.panel", "diktui.testing").replace("Диктуй", "Диктуй · Бета");
         }
         args << panel << manifest;
     }
@@ -921,6 +1042,7 @@ void Backend::showSettings() {
     if (m_settingsVisible)
         return;
     configure("read", false);
+    refreshMicrophones();
     m_settingsVisible = true;
     emit settingsVisibleChanged();
 }

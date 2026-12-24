@@ -30,6 +30,34 @@ chmod +x "$tmp"/omarchy-*
 mkdir -p "$XDG_CONFIG_HOME/omarchy/defaults"
 echo superwhisper > "$XDG_CONFIG_HOME/omarchy/defaults/dictation"
 
+cat > "$tmp/pactl" <<'STUB'
+#!/bin/bash
+if [[ $1 == list && $2 == sources ]]; then
+cat <<'OUT'
+Source #1
+	State: SUSPENDED
+	Name: alsa_output.speakers.monitor
+	Description: Monitor of Speakers
+	Monitor of Sink: alsa_output.speakers
+
+Source #2
+	State: SUSPENDED
+	Name: alsa_input.internal
+	Description: Встроенный микрофон
+	Monitor of Sink: n/a
+
+Source #3
+	State: SUSPENDED
+	Name: bluez_input.headset
+	Description: Bluetooth-микрофон
+	Monitor of Sink: n/a
+OUT
+else
+  exit 1
+fi
+STUB
+chmod +x "$tmp/pactl"
+
 cat > "$tmp/hyprctl" <<'STUB'
 #!/bin/bash
 if [[ $1 == -j && $2 == getoption ]]; then
@@ -65,7 +93,7 @@ mkdir -p "$XDG_DATA_HOME/diktui-testing/models"
 if [[ -z ${TEST_MODEL:-} ]]; then
   truncate -s 60M "$XDG_DATA_HOME/diktui-testing/models/gigaam-v4-e2e-rnnt-Q8_0.gguf"
 fi
-printf '#!/bin/sh\nexec sleep 20\n' > "$tmp/parec"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@" > "$HOME/parec.args"' 'exec sleep 20' > "$tmp/parec"
 chmod +x "$tmp/parec"
 mkdir -p "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
@@ -77,6 +105,7 @@ trap 'kill "$server" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
 for i in {1..100}; do [[ -S "$tmp/diktui-testing-$UID" ]] && break; sleep .05; done
 timeout 5 diktui-testing --diktui-session start
 diktui-testing status | jq -e '.state == "recording"'
+grep -qx -- '--device=bluez_input.headset' "$tmp/parec.args"
 timeout 5 diktui-testing --diktui-session stop
 diktui-testing status | jq -e '.state != "recording"'
 diktui-testing quit

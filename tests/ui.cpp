@@ -17,7 +17,8 @@ int main(int argc, char **argv) {
     if (!qEnvironmentVariableIsSet("DIKTUI_ISOLATED_TEST")) return 1;
     app.setApplicationName("diktui-testing");
     QQuickStyle::setStyle("Material");
-    app.setApplicationDisplayName("Диктуй");
+    app.setApplicationVersion("0.2.4");
+    app.setApplicationDisplayName("Диктуй · Бета");
     QTemporaryDir directory;
     assert(directory.isValid());
     const auto palette = directory.filePath("theme/colors.toml");
@@ -67,7 +68,10 @@ int main(int argc, char **argv) {
     }
 
     auto click = [&](const QString &label) {
-        for (auto item : window->findChildren<QQuickItem *>()) {
+        QList<QQuickItem *> pending{window->contentItem()};
+        while (!pending.isEmpty()) {
+            auto *item = pending.takeFirst();
+            pending.append(item->childItems());
             if (item->isVisible() && item->property("text") == label && item->inherits("QQuickButton")) {
                 QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                     item->mapToScene(item->boundingRect().center()).toPoint());
@@ -76,6 +80,16 @@ int main(int argc, char **argv) {
             }
         }
         qFatal("Button missing: %s", qPrintable(label));
+    };
+    auto hasText = [&](const QString &value) {
+        QList<QQuickItem *> pending{window->contentItem()};
+        while (!pending.isEmpty()) {
+            auto *item = pending.takeFirst();
+            pending.append(item->childItems());
+            if (item->property("text") == value)
+                return true;
+        }
+        return false;
     };
     auto waitSettings = [&] {
         for (int i = 0; i < 100 && !backend.pending().isEmpty(); ++i) QTest::qWait(50);
@@ -116,6 +130,22 @@ int main(int argc, char **argv) {
     click("Готово");
     waitSettings();
     assert(window->property("page") == "general");
+    for (int i = 0; i < 100 && backend.microphones().size() < 3; ++i) QTest::qWait(50);
+    assert(backend.microphones().size() == 3);
+    assert(backend.microphoneError().isEmpty());
+    assert(backend.inputDevice().isEmpty());
+    assert(hasText("Версия 0.2.4") && hasText("БЕТА"));
+    shot("microphone");
+    click("Встроенный микрофон");
+    assert(backend.inputDevice() == "alsa_input.internal");
+    click("Bluetooth-микрофон");
+    assert(backend.inputDevice() == "bluez_input.headset");
+    shot("microphone-selected");
+    window->setProperty("page", "about");
+    QTest::qWait(200);
+    assert(hasText("Речь распознаётся локально. После загрузки модели интернет для диктовки не нужен."));
+    assert(hasText("Bluetooth-микрофон · 16 кГц · моно"));
+    shot("about");
     window->setProperty("page", "indicator");
     QTest::qWait(300);
     assert(backend.indicatorPosition() == QPoint(500, 1000));
@@ -136,6 +166,7 @@ int main(int argc, char **argv) {
     shot("indicator");
     Backend next(theme);
     assert(next.indicatorPosition() == backend.indicatorPosition());
+    assert(next.inputDevice() == "bluez_input.headset");
     assert(!next.firstRun());
     window->setProperty("page", "keys");
     shot("configured");

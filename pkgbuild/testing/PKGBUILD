@@ -1,8 +1,8 @@
 # Bundle a local bin/build tree. bin/release sets both paths explicitly.
 pkgname=diktui-testing
-pkgver=0.2.3
+pkgver=0.2.4
 pkgrel=1
-pkgdesc="Диктуй · Тест — локальная диктовка для Omarchy"
+pkgdesc="Диктуй · Бета — локальная диктовка для Omarchy"
 arch=('x86_64')
 url="https://github.com/Maksim-124/Diktui/tree/testing"
 license=('MIT')

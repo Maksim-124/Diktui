@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Диктуй · Тест
-Comment=Тестовая версия голосового ввода для Omarchy
+Name=Диктуй · Бета
+Comment=Бета-версия голосового ввода для Omarchy
 Exec=/usr/bin/diktui-testing
 Icon=diktui-testing
 Terminal=false
 Categories=Utility;
 StartupWMClass=diktui-testing
-Keywords=Diktui;Диктовка;Testing;
+Keywords=Diktui;Диктовка;Beta;

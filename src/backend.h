@@ -1,16 +1,21 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QObject>
 #include <QPoint>
 #include <QProcess>
 #include <QTimer>
+#include <QVariantList>
 
 class Theme;
 
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QPoint indicatorPosition READ indicatorPosition NOTIFY indicatorPositionChanged)
+    Q_PROPERTY(QVariantList microphones READ microphones NOTIFY microphonesChanged)
+    Q_PROPERTY(QString microphoneError READ microphoneError NOTIFY microphonesChanged)
+    Q_PROPERTY(QString inputDevice READ inputDevice NOTIFY inputDeviceChanged)
     Q_PROPERTY(QStringList preferences READ preferences NOTIFY preferencesChanged)
     Q_PROPERTY(QString pending READ pending NOTIFY preferencesChanged)
     Q_PROPERTY(QString setupError READ setupError NOTIFY preferencesChanged)
@@ -35,6 +40,8 @@ public:
     QPoint indicatorPosition() const { return m_indicatorPosition; }
     Q_INVOKABLE bool moveIndicator(int x, int y);
     Q_INVOKABLE void previewIndicator();
+    Q_INVOKABLE bool setInputDevice(const QString &name);
+    Q_INVOKABLE void refreshMicrophones();
     QStringList preferences() const { return m_preferences; }
     QString pending() const { return m_pending; }
     QString setupError() const { return m_setupError; }
@@ -54,6 +61,9 @@ public:
     QString computeSummary() const { return m_computeSummary; }
     QString deviceInfo() const { return m_deviceInfo; }
     QString errorDetails() const { return m_lastErrorDetails; }
+    QVariantList microphones() const { return m_microphones; }
+    QString microphoneError() const { return m_microphoneError; }
+    QString inputDevice() const { return m_inputDevice; }
 
     Q_INVOKABLE void start();
     Q_INVOKABLE void stop();
@@ -70,6 +80,8 @@ public:
 
 signals:
     void indicatorPositionChanged();
+    void microphonesChanged();
+    void inputDeviceChanged();
     void preferencesChanged();
     void stateChanged();
     void lastTextChanged();
@@ -89,6 +101,7 @@ private:
     void transcribe(const QString &wavPath, bool allowCpuFallback = true);
     bool shouldFallbackToCpu(const QString &details) const;
     void applyDevices(const QString &output);
+    void applyMicrophones(const QString &output);
     void pasteText(const QString &text);
     bool copyToClipboard(const QString &text);
     void startGlow(bool demo = false);
@@ -99,6 +112,7 @@ private:
     QString pasteChord() const;
     void cleanupFiles();
     bool writeWav(const QString &pcmPath, const QString &wavPath, qint64 dataBytes) const;
+    bool writeConfigValue(const QString &key, const QJsonValue &value);
 
     bool m_firstRun = true;
     QStringList m_preferences;
@@ -114,6 +128,8 @@ private:
     QString m_modelPath;
     QString m_configPath;
     QPoint m_indicatorPosition{500, 1000};
+    QVariantList m_microphones;
+    QString m_microphoneError;
     QString m_runtime;
     QString m_language = "ru";
     QString m_asrBackend = "vulkan";
@@ -127,6 +143,7 @@ private:
     bool m_modelReady = false;
     bool m_settingsVisible = false;
     bool m_devicesRefreshing = false;
+    bool m_microphonesRefreshing = false;
 
     QProcess *m_recorder = nullptr;
     QProcess *m_transcriber = nullptr;

@@ -15,15 +15,15 @@ extern "C" const char _binary_payload_pkg_start[], _binary_payload_pkg_end[];
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     QDialog window;
-    window.setWindowTitle("Установить Диктуй · Тест");
+    window.setWindowTitle("Установить Диктуй · Бета");
     window.setFixedWidth(490);
     auto layout = new QVBoxLayout(&window);
     layout->setContentsMargins(24, 24, 24, 24);
     layout->setSpacing(18);
-    layout->addWidget(new QLabel("<h2>Диктуй · Тест</h2>"));
+    layout->addWidget(new QLabel("<h2>Диктуй · Бета</h2>"));
     auto info = new QLabel("Установить пакет diktui-testing для всех пользователей через pacman? "
                            "Система запросит пароль и при необходимости установит зависимости.\n\n"
-                           "Тестовая версия хранит настройки и модель отдельно. "
+                           "Бета-версия хранит настройки и модель отдельно. "
                            "После запуска скачайте модель (243 МиБ).");
     info->setWordWrap(true);
     info->setFixedWidth(442);
@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
     auto fail = [&](QString message) {
         progress->hide();
         install->setEnabled(true);
-        QMessageBox box(QMessageBox::Warning, "Диктуй · Тест", message, QMessageBox::Ok, &window);
+        QMessageBox box(QMessageBox::Warning, "Диктуй · Бета", message, QMessageBox::Ok, &window);
         box.setDetailedText(QString::fromUtf8(job.readAll()).right(3000));
         box.exec();
     };
@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
         else if (QProcess::startDetached("/usr/bin/diktui-testing", {}))
             window.accept();
         else
-            fail("Пакет установлен. Откройте «Диктуй · Тест» из меню приложений.");
+            fail("Пакет установлен. Откройте «Диктуй · Бета» из меню приложений.");
     });
     QObject::connect(install, &QPushButton::clicked, [&] {
         if (!temp.isValid() || getuid() == 0) {
@@ -74,7 +74,7 @@ int main(int argc, char **argv) {
         progress->show();
         const QStringList command{"/usr/bin/pacman", "-U", "--needed", "--noconfirm", "--", package.fileName()};
         QProcess::execute("/usr/bin/omarchy-shell", {"-q", "omarchy.polkit", "expect", command.join(' '),
-                          "Диктуй запрашивает установку тестового пакета через pacman"});
+                          "Диктуй запрашивает установку бета-версии через pacman"});
         job.start("/usr/bin/pkexec", command);
     });
     window.adjustSize();

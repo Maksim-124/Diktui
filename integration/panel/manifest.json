@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "diktui.panel",
   "name": "Диктуй",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "author": "mks",
   "license": "MIT",
   "description": "Локальная диктовка: статус, последняя фраза и быстрый доступ к настройкам.",

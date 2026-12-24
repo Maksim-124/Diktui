@@ -65,6 +65,17 @@ ApplicationWindow {
             .replace("mouse:276", "Мышь 5").replace("SPACE", "Пробел")
             .replace("CTRL", "Ctrl").replace("SHIFT", "Shift").replace("ALT", "Alt").replace("SUPER", "Super")
     }
+    function microphoneName(name) {
+        for (var i = 0; i < backend.microphones.length; ++i)
+            if (backend.microphones[i].name === name) return backend.microphones[i].description
+        return name || "Системный микрофон"
+    }
+    function microphoneAvailable(name) {
+        if (name === "") return true
+        for (var i = 0; i < backend.microphones.length; ++i)
+            if (backend.microphones[i].name === name) return true
+        return false
+    }
     onPageChanged: {
         if (page !== "keys") returnToSetup = false
         editor.listen("")
@@ -267,6 +278,48 @@ ApplicationWindow {
         }
     }
 
+    component MicChoice: Button {
+        id: choice
+        required property var entry
+        property bool selected: false
+        text: entry.description
+        objectName: "microphone:" + entry.name
+        Accessible.role: Accessible.RadioButton
+        Accessible.checked: selected
+        Accessible.name: text
+        Layout.fillWidth: true
+        implicitHeight: Math.max(44, choiceLabel.implicitHeight + 16)
+        topInset: 0; bottomInset: 0
+        padding: 0
+        leftPadding: 12; rightPadding: 12
+        background: Rectangle {
+            radius: root.corner
+            color: choice.selected ? root.mix(root.accent, 0.10)
+                   : choice.hovered || choice.visualFocus ? root.surface : "transparent"
+            border.color: choice.selected ? root.mix(root.accent, 0.55)
+                          : choice.visualFocus ? root.accent : root.line
+        }
+        contentItem: RowLayout {
+            spacing: 10
+            Label {
+                id: choiceLabel
+                Layout.fillWidth: true
+                text: choice.text
+                color: choice.selected ? root.accent : root.foreground
+                font.pixelSize: root.base + 1
+                font.bold: choice.selected
+                wrapMode: Text.Wrap
+            }
+            Symbol {
+                visible: choice.selected
+                icon: "check"
+                ink: root.accent
+                Layout.preferredWidth: 18
+                Layout.preferredHeight: 18
+            }
+        }
+    }
+
     component ModelDownload: Card {
         visible: !backend.modelReady
         title: "ПЕРВЫЙ ЗАПУСК"
@@ -338,7 +391,7 @@ ApplicationWindow {
                     Column {
                         spacing: 2
                         Label { text: "Диктуй"; font.pixelSize: root.base + 10; font.bold: true }
-                        Label { visible: Qt.application.name === "diktui-testing"; text: "TESTING"; color: root.accent; font.letterSpacing: 2; font.pixelSize: 10 }
+                        Label { visible: Qt.application.name === "diktui-testing"; text: "БЕТА"; color: root.accent; font.letterSpacing: 2; font.pixelSize: 10 }
                     }
                 }
                 Repeater {
@@ -358,6 +411,7 @@ ApplicationWindow {
                         elide: Text.ElideRight
                         maximumLineCount: 2
                     }
+                    Caption { text: "Версия " + Qt.application.version }
                 }
             }
         }
@@ -416,6 +470,66 @@ ApplicationWindow {
                             }
                         }
                         ModelDownload {}
+                        Card {
+                            id: microphoneCard
+                            title: "МИКРОФОН"
+                            property bool failed: false
+                            function choose(name) {
+                                failed = !backend.setInputDevice(name)
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 3
+                                    Body {
+                                        text: root.microphoneName(backend.inputDevice)
+                                        font.bold: true
+                                        font.pixelSize: root.base + 1
+                                    }
+                                    Caption {
+                                        visible: backend.inputDevice !== "" && !root.microphoneAvailable(backend.inputDevice)
+                                        text: "Выбранный микрофон сейчас не найден в системе."
+                                        color: root.errorColor
+                                    }
+                                }
+                                ActionButton {
+                                    text: "Обновить список"
+                                    enabled: !root.recording && !root.busy
+                                    onClicked: backend.refreshMicrophones()
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                visible: backend.microphones.length > 1
+                                Repeater {
+                                    model: backend.microphones
+                                    MicChoice {
+                                        required property var modelData
+                                        entry: modelData
+                                        selected: backend.inputDevice === modelData.name
+                                        enabled: !root.recording && !root.busy
+                                        onClicked: microphoneCard.choose(modelData.name)
+                                    }
+                                }
+                            }
+                            Caption {
+                                visible: !!backend.microphoneError
+                                text: backend.microphoneError
+                                color: root.errorColor
+                            }
+                            Caption {
+                                visible: microphoneCard.failed
+                                text: "Не удалось сохранить выбор. Проверьте config.json."
+                                color: root.errorColor
+                            }
+                            Caption {
+                                text: root.recording || root.busy ? "Выбор недоступен во время записи и распознавания."
+                                    : "Системный микрофон следует за настройкой PipeWire."
+                            }
+                        }
                         Card {
                             visible: backend.modelReady
                             border.color: root.mix(root.accent, 0.38)
@@ -829,11 +943,11 @@ ApplicationWindow {
                         spacing: 16
                         Card {
                             title: Qt.application.displayName + "  " + Qt.application.version
-                            Body { text: "Речь распознаётся на компьютере. После загрузки модели интернет для диктовки не нужен." }
+                            Body { text: "Речь распознаётся локально. После загрузки модели интернет для диктовки не нужен." }
                         }
                         Card {
                             title: "МИКРОФОН"
-                            Body { text: "Системный микрофон · 16 кГц · моно" }
+                            Body { text: root.microphoneName(backend.inputDevice) + " · 16 кГц · моно" }
                         }
                         Card {
                             title: "ВСТАВКА ТЕКСТА"
