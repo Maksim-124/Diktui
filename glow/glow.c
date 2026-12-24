@@ -5,6 +5,8 @@
 #include <glib-unix.h>
 
 #include <math.h>
+#include <fcntl.h>
+#include <stdint.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,12 +20,36 @@ typedef struct {
     double radius;
     double phase;
     double red, green, blue;
+    const char *pcm;
+    double levels[21];
+    gboolean thinking;
     GtkWidget *area;
 } Glow;
 
 static gboolean tick(gpointer data) {
     Glow *glow = data;
-    glow->phase += 0.07;
+    glow->phase += 0.12;
+    if (glow->pcm && !glow->thinking) {
+        int fd = open(glow->pcm, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) glow->thinking = TRUE;
+        else {
+            // 30 ms of the same mono 16 kHz stream used by the recognizer.
+            int16_t samples[480];
+            off_t end = lseek(fd, 0, SEEK_END);
+            ssize_t n = pread(fd, samples, sizeof samples, MAX(0, end - (off_t)sizeof samples));
+            close(fd);
+            double energy = 0;
+            int count = n > 0 ? n / sizeof *samples : 0;
+            for (int i = 0; i < count; ++i) {
+                double sample = GINT16_FROM_LE(samples[i]);
+                energy += sample * sample;
+            }
+            double rms = sqrt(energy / MAX(1, count));
+            double level = CLAMP(log1p(MAX(0.0, rms - 80) / 160) / 3.6, 0, 1);
+            memmove(glow->levels, glow->levels + 1, 20 * sizeof(double));
+            glow->levels[20] = MAX(level, glow->levels[19] * 0.62);
+        }
+    }
     gtk_widget_queue_draw(glow->area);
     return G_SOURCE_CONTINUE;
 }
@@ -56,6 +82,28 @@ static void draw(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpoin
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
+    // A small live waveform, followed by three traveling dots during ASR.
+    if (glow->pcm) {
+        const double cx = width / 2.0, cy = height - 58;
+        const double half = glow->thinking ? 34 : 69;
+        rounded_rect(cr, cx - half, cy - 20, 2 * half, 40, 20);
+        cairo_set_source_rgba(cr, 0.035, 0.045, 0.065, 0.94);
+        cairo_fill_preserve(cr);
+        cairo_set_source_rgba(cr, glow->red, glow->green, glow->blue, 0.5);
+        cairo_set_line_width(cr, 1.2);
+        cairo_stroke(cr);
+        for (int i = 0; i < (glow->thinking ? 3 : 21); ++i) {
+            double wave = glow->thinking ? (1 + sin(3 * glow->phase - i * 1.2)) / 2 : glow->levels[i];
+            double dx = glow->thinking ? (i - 1) * 13 : (i - 10) * 5.3;
+            double h = glow->thinking ? 6 : 3.4 + 22 * wave;
+            double dy = glow->thinking ? 4 - 8 * wave : 0;
+            double r = glow->thinking ? 3 : 1.7;
+            rounded_rect(cr, cx + dx - r, cy + dy - h / 2, 2 * r, h, r);
+            cairo_set_source_rgba(cr, glow->red, glow->green, glow->blue, 0.65 + wave * 0.35);
+            cairo_fill(cr);
+        }
+        if (glow->thinking) return;
+    }
     const double x = glow->x - glow->monitor_x;
     const double y = glow->y - glow->monitor_y;
     const double w = glow->width;
@@ -161,8 +209,12 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_widget_set_can_target(window, FALSE);
     gtk_window_set_child(GTK_WINDOW(window), area);
     gtk_window_present(GTK_WINDOW(window));
+    GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+    cairo_region_t *empty = cairo_region_create();
+    gdk_surface_set_input_region(surface, empty);
+    cairo_region_destroy(empty);
 
-    g_timeout_add(16, tick, glow);
+    g_timeout_add(30, tick, glow);
 }
 
 int main(int argc, char **argv) {
@@ -180,6 +232,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(arg, "--w")) glow.width = atof(value);
         else if (!strcmp(arg, "--h")) glow.height = atof(value);
         else if (!strcmp(arg, "--radius")) glow.radius = atof(value);
+        else if (!strcmp(arg, "--pcm")) glow.pcm = value;
         else if (!strcmp(arg, "--color")) color = value;
         else if (!strcmp(arg, "--parent")) parent = atol(value);
         else continue;

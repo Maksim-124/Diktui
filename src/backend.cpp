@@ -175,6 +175,7 @@ void Backend::preview() {
 }
 
 void Backend::setState(State state, const QString &detail) {
+    if (state == State::Idle) stopGlow();
     m_state = state;
     m_detail = detail;
     emit stateChanged();
@@ -377,11 +378,7 @@ void Backend::applyDevices(const QString &output) {
 
 void Backend::start() {
     m_lastErrorDetails.clear();
-    if (m_state == State::Recording) {
-        stop();
-        return;
-    }
-    if (m_state == State::Transcribing)
+    if (m_state == State::Recording || m_state == State::Transcribing)
         return;
     if (!m_modelReady) {
         showSettings();
@@ -397,7 +394,6 @@ void Backend::start() {
 void Backend::stop() {
     if (m_state != State::Recording)
         return;
-    stopGlow();
     m_limit.stop();
     if (m_recorder) {
         auto *process = m_recorder;
@@ -476,7 +472,6 @@ void Backend::beginRecording() {
 }
 
 void Backend::finishRecording() {
-    stopGlow();
     const qint64 bytes = QFileInfo(m_pcmPath).size();
     if (bytes < kMinimumBytes) {
         cleanupFiles();
@@ -784,27 +779,20 @@ void Backend::startGlow() {
 
     QProcess active;
     active.start("hyprctl", {"activewindow", "-j"});
-    if (!active.waitForFinished(700))
-        return;
-    const QJsonObject window = QJsonDocument::fromJson(active.readAllStandardOutput()).object();
-    if (window.value("class").toString() == QCoreApplication::applicationName())
-        return;
-
-    const QJsonArray at = window.value("at").toArray();
-    const QJsonArray size = window.value("size").toArray();
-    if (at.size() < 2 || size.size() < 2)
-        return;
-    const int width = size.at(0).toInt();
-    const int height = size.at(1).toInt();
-    if (width <= 0 || height <= 0)
-        return;
+    if (!active.waitForFinished(700)) active.kill();
+    const auto window = QJsonDocument::fromJson(active.readAllStandardOutput()).object();
+    const auto at = window.value("at").toArray();
+    const auto size = window.value("size").toArray();
+    const bool frame = !m_preview && window.value("class").toString() != QCoreApplication::applicationName()
+        && at.size() >= 2 && size.size() >= 2;
 
     m_glow = new QProcess(this);
     m_glow->setProgram(binary);
-    m_glow->setArguments({"--x", QString::number(at.at(0).toInt()),
-                          "--y", QString::number(at.at(1).toInt()),
-                          "--w", QString::number(width),
-                          "--h", QString::number(height),
+    m_glow->setArguments({"--x", QString::number(at[0].toInt()),
+                          "--y", QString::number(at[1].toInt()),
+                          "--w", QString::number(frame ? size[0].toInt() : 0),
+                          "--h", QString::number(frame ? size[1].toInt() : 0),
+                          "--pcm", m_pcmPath,
                           "--color", m_theme.accent().name(),
                           "--radius", QString::number(m_theme.radius()),
                           "--parent", QString::number(QCoreApplication::applicationPid())});

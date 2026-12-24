@@ -69,7 +69,7 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     const bool testing = QFileInfo(app.applicationFilePath()).fileName() == "diktui-testing";
     app.setApplicationName(testing ? "diktui-testing" : "diktui");
-    app.setApplicationVersion("0.2.1");
+    app.setApplicationVersion("0.2.2");
     app.setApplicationDisplayName(testing ? "Диктуй · Тест" : "Диктуй");
     app.setDesktopFileName(app.applicationName());
     app.setWindowIcon(QIcon(":/icons/diktui.svg"));
@@ -86,7 +86,7 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (action == "--session" && arguments.size() == 3)
+    if (action == "--diktui-session" && arguments.size() == 3)
         return sendCommand(arguments.last()) ? 0 : 1;
 
     if (!action.isEmpty() && action != "--background") {

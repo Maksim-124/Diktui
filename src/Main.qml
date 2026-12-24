@@ -57,7 +57,9 @@ ApplicationWindow {
     function mix(color, opacity) {
         return Qt.tint(theme.background, Qt.rgba(color.r, color.g, color.b, opacity))
     }
+    readonly property bool systemKeys: backend.preferences.includes("system")
     function keyLabel(chord) {
+        if (chord === "Alt_R") return "Правый Alt"
         return chord.replace("mouse:274", "Колёсико").replace("mouse:275", "Мышь 4")
             .replace("mouse:276", "Мышь 5").replace("SPACE", "Пробел")
             .replace("CTRL", "Ctrl").replace("SHIFT", "Shift").replace("ALT", "Alt").replace("SUPER", "Super")
@@ -375,9 +377,13 @@ ApplicationWindow {
                 Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: status.color }
                 Label {
                     id: status
+                    TapHandler { enabled: backend.state === "error"; onTapped: root.page = "general" }
+                    ToolTip.visible: statusHover.hovered && !!backend.errorText
+                    ToolTip.text: backend.errorText
+                    HoverHandler { id: statusHover }
                     color: backend.state === "error" ? root.errorColor : !backend.modelReady ? root.dim : root.accent
                     font.pixelSize: root.base + 1
-                    text: backend.state === "error" ? "Ошибка" : !backend.modelReady ?
+                    text: backend.state === "error" ? "Ошибка диктовки ↗" : !backend.modelReady ?
                           (backend.downloadProgress >= 0 ? "Загрузка" : "Нужна модель")
                           : root.recording ? "Запись" : root.busy ? "Распознавание" : "Готов"
                 }
@@ -475,6 +481,7 @@ ApplicationWindow {
                             Body {
                                 text: shortcuts.error || (shortcuts.connected
                                     ? [shortcuts.hold ? root.keyLabel(shortcuts.hold) + " · удержание" : "",
+                                       shortcuts.alternate ? root.keyLabel(shortcuts.alternate) + " · удержание" : "",
                                        shortcuts.toggle ? root.keyLabel(shortcuts.toggle) + " · переключение" : ""].filter(Boolean).join("\n")
                                     : "Настройте клавиши для диктовки в других приложениях.")
                             }
@@ -515,7 +522,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 Body { text: "Клавиши диктовки"; font.bold: true }
                                 Caption {
-                                    text: shortcuts.connected ? [shortcuts.hold, shortcuts.toggle].filter(Boolean).map(root.keyLabel).join("  /  ")
+                                    text: shortcuts.connected ? [shortcuts.hold, shortcuts.alternate, shortcuts.toggle].filter(Boolean).map(root.keyLabel).join("  /  ")
                                           : "Удерживайте клавишу или переключайте запись нажатием."
                                 }
                             }
@@ -564,11 +571,12 @@ ApplicationWindow {
                         visible: root.page === "keys"
                         spacing: root.compact ? 10 : 18
                         property string hold: shortcuts.hold
+                        property string alternate: shortcuts.alternate
                         property string toggle: shortcuts.toggle
                         property string listening: ""
                         property string problem: ""
                         property bool saved: false
-                        readonly property bool dirty: hold !== shortcuts.hold || toggle !== shortcuts.toggle
+                        readonly property bool dirty: hold !== shortcuts.hold || alternate !== shortcuts.alternate || toggle !== shortcuts.toggle
                         function listen(which) {
                             if (listening === which) return
                             problem = ""
@@ -578,11 +586,12 @@ ApplicationWindow {
                             if (which) forceActiveFocus()
                         }
                         function setKey(which, key) {
-                            if (key && key === (which === "hold" ? toggle : hold)) {
-                                problem = "Эта клавиша уже назначена другому режиму."
+                            if (key && ["hold", "alternate", "toggle"].some(k => k !== which && editor[k] === key)) {
+                                problem = "Эта клавиша уже назначена."
                                 return
                             }
                             if (which === "hold") hold = key
+                            else if (which === "alternate") alternate = key
                             else toggle = key
                             listen("")
                             saved = false
@@ -599,6 +608,9 @@ ApplicationWindow {
                             if (event.isAutoRepeat) return
                             if (event.key === Qt.Key_Escape) listen("")
                             else if ([Qt.Key_Backspace, Qt.Key_Delete].includes(event.key)) setKey(listening, "")
+                            else if (listening !== "toggle" && (event.key === Qt.Key_AltGr ||
+                                     (event.key === Qt.Key_Alt && [100, 108].includes(event.nativeScanCode))))
+                                setKey(listening, "Alt_R")
                             else if (![Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
                                 accept(event.key, event.modifiers, 0)
                         }
@@ -625,6 +637,14 @@ ApplicationWindow {
                             }
                             Divider {}
                             BindingRow {
+                                mode: "alternate"
+                                name: "Вторая клавиша"
+                                en: "Push to Talk"
+                                hint: "Любая из двух запускает запись."
+                                chord: editor.alternate
+                            }
+                            Divider {}
+                            BindingRow {
                                 mode: "toggle"
                                 name: "Переключение"
                                 en: "Toggle"
@@ -644,7 +664,8 @@ ApplicationWindow {
                         }
                         Caption {
                             visible: !editor.listening
-                            text: "Оба режима работают во всех окнах, пока Диктуй запущен."
+                            text: root.systemKeys ? "Omarchy также включает удержание правого Alt и переключение по Alt + пробел."
+                                : "Клавиши работают во всех окнах, пока Диктуй запущен."
                         }
                         Body {
                             text: editor.problem || shortcuts.error
@@ -664,6 +685,7 @@ ApplicationWindow {
                                 onClicked: {
                                     editor.listen("")
                                     editor.hold = shortcuts.hold
+                                    editor.alternate = shortcuts.alternate
                                     editor.toggle = shortcuts.toggle
                                     editor.problem = ""
                                 }
@@ -674,7 +696,7 @@ ApplicationWindow {
                                 highlighted: true
                                 enabled: !root.recording && !editor.listening && (editor.dirty || !!shortcuts.error)
                                 onClicked: {
-                                    editor.problem = shortcuts.apply(editor.hold, editor.toggle)
+                                    editor.problem = shortcuts.apply(editor.hold, editor.toggle, editor.alternate)
                                     editor.saved = !editor.problem
                                     if (editor.saved && root.returnToSetup) root.page = "setup"
                                 }
@@ -735,7 +757,7 @@ ApplicationWindow {
         required property string chord
         readonly property bool listening: editor.listening === mode
         Layout.fillWidth: true
-        implicitHeight: Math.max(root.compact ? 84 : 100, bindingLayout.implicitHeight + 28)
+        implicitHeight: Math.max(root.compact ? 74 : 82, bindingLayout.implicitHeight + 28)
         color: listening ? root.mix(root.accent, 0.075) : field.hovered ? root.mix(root.foreground, 0.035) : "transparent"
         RowLayout {
             id: bindingLayout
@@ -756,7 +778,7 @@ ApplicationWindow {
             Button {
                 id: field
                 objectName: row.mode
-                text: row.listening ? "Нажмите…" : row.chord ? root.keyLabel(row.chord) : "Назначить"
+                text: row.listening ? "Нажмите…" : row.chord ? root.keyLabel(row.chord) : row.mode === "alternate" ? (root.systemKeys ? "Правый Alt · Omarchy" : "Добавить") : "Назначить"
                 Accessible.name: row.name + " " + text
                 enabled: !root.recording
                 Layout.preferredWidth: root.compact ? 144 : 178

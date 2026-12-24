@@ -58,4 +58,28 @@ if [[ -n ${TEST_MODEL:-} ]]; then
   ffmpeg -loglevel error -i vendor/transcribe.cpp/samples/ru.wav -ar 16000 -ac 1 -f s16le "$tmp/sample.pcm"
 fi
 "$tmp/ui"
+# Qt consumes --session and its value. Exercise the real child process and
+# socket with a mock recorder, without opening the microphone or pasting.
+export TMPDIR="$tmp" DIKTUI_GLOW=/usr/bin/true
+mkdir -p "$XDG_DATA_HOME/diktui-testing/models"
+if [[ -z ${TEST_MODEL:-} ]]; then
+  truncate -s 60M "$XDG_DATA_HOME/diktui-testing/models/gigaam-v4-e2e-rnnt-Q8_0.gguf"
+fi
+printf '#!/bin/sh\nexec sleep 20\n' > "$tmp/parec"
+chmod +x "$tmp/parec"
+mkdir -p "$tmp/bin"
+export PATH="$tmp/bin:$PATH"
+cp "$BUILD_DIR/diktui" "$tmp/bin/diktui-testing"
+grep -q -- '--diktui-session' "$tmp/test.lua"
+diktui-testing --background &
+server=$!
+trap 'kill "$server" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
+for i in {1..100}; do [[ -S "$tmp/diktui-testing-$UID" ]] && break; sleep .05; done
+timeout 5 diktui-testing --diktui-session start
+diktui-testing status | jq -e '.state == "recording"'
+timeout 5 diktui-testing --diktui-session stop
+diktui-testing status | jq -e '.state != "recording"'
+diktui-testing quit
+wait "$server"
+trap 'rm -rf -- "$tmp"' EXIT
 hyprland --verify-config -c "$tmp/test.lua" 2>&1 | grep -F 'config ok'

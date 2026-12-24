@@ -35,6 +35,8 @@ int main(int argc, char **argv) {
     assert(!shortcuts.apply("F8'", "").isEmpty());
     assert(!shortcuts.apply("CTRL + F3", "").isEmpty());
     assert(!shortcuts.connected());
+    assert(!shortcuts.apply("F8", "F9", "F8").isEmpty());
+    assert(!shortcuts.apply("F8", "F9", "F9").isEmpty());
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("backend", &backend);
@@ -91,6 +93,7 @@ int main(int argc, char **argv) {
     for (auto option : {"startup", "widget", "system"}) assert(backend.preferences().contains(option));
     shot("setup");
     click("Выбрать");
+    shot("system-keys");
     shot("keys");
     click("Назначить");
     shot("capture");
@@ -133,6 +136,15 @@ int main(int argc, char **argv) {
     assert(shortcuts.hold() == "mouse:276");
     window->resize(720,500);
     shot("small");
+    window->resize(940,620);
+    QTest::qWait(200);
+    click("Добавить");
+    QTest::keyClick(window, Qt::Key_F7);
+    QTest::qWait(100);
+    click("Применить");
+    assert(shortcuts.alternate() == "F7" && shortcuts.hold() == "mouse:276");
+    shot("dual");
+    assert(shortcuts.apply("mouse:276", "F6", "Alt_R").isEmpty());
     assert(shortcuts.apply("mouse:276", "").isEmpty());
     assert(shortcuts.apply("", "").isEmpty());
     assert(!shortcuts.connected());
