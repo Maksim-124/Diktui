@@ -38,6 +38,7 @@ Backend::Backend(Theme &theme, QObject *parent)
     m_modelPath = dataDir + "/models/gigaam-v4-e2e-rnnt-Q8_0.gguf";
     m_configPath = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/config.json";
 
+    m_firstRun = !QFileInfo::exists(QFileInfo(m_configPath).dir().filePath("setup-complete"));
     QFile config(m_configPath);
     if (config.open(QIODevice::ReadOnly)) {
         const auto object = QJsonDocument::fromJson(config.readAll()).object();
@@ -842,9 +843,55 @@ void Backend::cleanupFiles() {
         QFile::remove(m_outPath);
 }
 
+void Backend::configure(const QString &action, bool enabled) {
+    if (!m_pending.isEmpty() || m_state == State::Recording) return;
+    auto resource = [](const QString &name) {
+        QFile file(":/" + name);
+        if (!file.open(QIODevice::ReadOnly)) return QString();
+        return QString::fromUtf8(file.readAll());
+    };
+    const auto app = QCoreApplication::applicationName();
+    QStringList args{"-c", resource("preferences.sh"), "diktui-preferences", app,
+                     QCoreApplication::applicationFilePath(), action, enabled ? "on" : "off"};
+    if (action == "widget" && enabled) {
+        auto panel = resource("Panel.qml");
+        auto manifest = resource("manifest.json");
+        if (app == "diktui-testing") {
+            panel.replace("diktui.panel", "diktui.testing").replace("\"diktui\"", "\"diktui-testing\"");
+            manifest.replace("diktui.panel", "diktui.testing").replace("Диктуй", "Диктуй · Тест");
+        }
+        args << panel << manifest;
+    }
+    m_pending = action;
+    m_setupError.clear();
+    emit preferencesChanged();
+    auto *job = new QProcess(this);
+    connect(job, &QProcess::finished, this, [this, job, action](int code, QProcess::ExitStatus status) {
+        m_pending.clear();
+        if (code || status != QProcess::NormalExit) {
+            m_setupError = "Не удалось изменить настройку. " + QString::fromUtf8(job->readAllStandardError()).trimmed().left(220);
+        } else {
+            m_preferences = QString::fromUtf8(job->readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+        }
+        job->deleteLater();
+        emit preferencesChanged();
+        if (code && action != "read") {
+            const auto error = m_setupError;
+            configure("read", false);
+            m_setupError = error;
+            emit preferencesChanged();
+        }
+    });
+    job->start("/usr/bin/bash", args);
+    QTimer::singleShot(15000, job, [job] {
+        if (job->state() != QProcess::NotRunning) job->kill();
+    });
+}
+
 void Backend::showSettings() {
     if (m_settingsVisible)
         return;
+    configure("read", false);
     m_settingsVisible = true;
     emit settingsVisibleChanged();
 }

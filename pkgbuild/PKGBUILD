@@ -19,6 +19,7 @@ depends=(
   'wtype'
   'vulkan-icd-loader'
   'curl'
+  'jq'
 )
 makedepends=(
   'cmake'

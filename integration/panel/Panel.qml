@@ -69,7 +69,6 @@ Panel {
   // app that will receive the text.
   onRecordingChanged: if (recording && opened) close()
 
-  Component.onCompleted: refresh()
 
   Process {
     id: statusProcess

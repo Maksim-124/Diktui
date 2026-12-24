@@ -63,8 +63,7 @@ int main(int argc, char **argv) {
     } else {
         shot("welcome");
     }
-    window->setProperty("page", "keys");
-    shot("keys");
+
     auto click = [&](const QString &label) {
         for (auto item : window->findChildren<QQuickItem *>()) {
             if (item->isVisible() && item->property("text") == label && item->inherits("QQuickButton")) {
@@ -76,6 +75,23 @@ int main(int argc, char **argv) {
         }
         qFatal("Button missing: %s", qPrintable(label));
     };
+    auto waitSettings = [&] {
+        for (int i = 0; i < 100 && !backend.pending().isEmpty(); ++i) QTest::qWait(50);
+        if (!backend.setupError().isEmpty()) qFatal("%s", qPrintable(backend.setupError()));
+        assert(backend.pending().isEmpty());
+    };
+    waitSettings();
+    assert(window->property("page") == "setup");
+    click("Автозапуск");
+    waitSettings();
+    click("Виджет на панели");
+    waitSettings();
+    click("Системная диктовка");
+    waitSettings();
+    for (auto option : {"startup", "widget", "system"}) assert(backend.preferences().contains(option));
+    shot("setup");
+    click("Выбрать");
+    shot("keys");
     click("Назначить");
     shot("capture");
     QTest::keyClick(window, Qt::Key_F8);
@@ -86,6 +102,20 @@ int main(int argc, char **argv) {
     click("Применить");
     assert(shortcuts.connected());
     assert(shortcuts.hold() == "F8" && shortcuts.toggle() == "CTRL + F9");
+    assert(window->property("page") == "setup");
+    click("Системная диктовка");
+    waitSettings();
+    click("Виджет на панели");
+    waitSettings();
+    click("Автозапуск");
+    waitSettings();
+    assert(backend.preferences().isEmpty());
+    click("Готово");
+    waitSettings();
+    assert(window->property("page") == "general");
+    Backend next(theme);
+    assert(!next.firstRun());
+    window->setProperty("page", "keys");
     shot("configured");
     assert(!theme.light());
     assert(QFile::remove(palette));

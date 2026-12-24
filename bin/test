@@ -9,6 +9,26 @@ export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_R
 export HYPRLAND_INSTANCE_SIGNATURE="" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export PATH="$tmp:$PATH"
 export DIKTUI_ISOLATED_TEST=1
+export DBUS_SESSION_BUS_ADDRESS=disabled:
+cat > "$tmp/omarchy-shell" <<'STUB'
+#!/bin/bash
+if [[ $2 == listPlugins ]]; then
+  if [[ -f $HOME/plugin ]]; then echo '[{"id":"diktui.testing","enabled":true}]'; else echo "[]"; fi
+fi
+STUB
+cat > "$tmp/omarchy-plugin-enable" <<'STUB'
+#!/bin/bash
+[[ $1 == diktui.testing && $2 == right ]] && touch "$HOME/plugin"
+STUB
+cat > "$tmp/omarchy-plugin-disable" <<'STUB'
+#!/bin/bash
+[[ $1 == diktui.testing ]] && rm -f "$HOME/plugin"
+STUB
+printf '#!/bin/sh\nexit 0\n' > "$tmp/omarchy-dictation-diktui-testing"
+cp "$tmp/omarchy-dictation-diktui-testing" "$tmp/omarchy-dictation-superwhisper"
+chmod +x "$tmp"/omarchy-*
+mkdir -p "$XDG_CONFIG_HOME/omarchy/defaults"
+echo superwhisper > "$XDG_CONFIG_HOME/omarchy/defaults/dictation"
 
 cat > "$tmp/hyprctl" <<'STUB'
 #!/bin/bash
@@ -16,6 +36,8 @@ if [[ $1 == -j && $2 == getoption ]]; then
   echo '{"int":6}'
 elif [[ $1 == -j && $2 == binds ]]; then
   echo '[{"key":"F3","modmask":4,"description":"Reserved"}]'
+elif [[ $1 == reload ]]; then
+  echo ok
 elif [[ $1 == eval ]]; then
   printf '%s\n' "$2" >> "$HOME/test.lua"
   echo ok

@@ -2,6 +2,9 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file>session.lua</file>
+        <file alias="preferences.sh">../integration/preferences.sh</file>
+        <file alias="Panel.qml">../integration/panel/Panel.qml</file>
+        <file alias="manifest.json">../integration/panel/manifest.json</file>
         <file alias="icons/diktui.svg">icons/diktui.svg</file>
         <file alias="icons/diktui-recording.svg">icons/diktui-recording.svg</file>
     </qresource>

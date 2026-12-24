@@ -33,11 +33,24 @@ ApplicationWindow {
     readonly property int base: theme.textSize
     readonly property int corner: Math.min(12, theme.radius)
     readonly property int gap: compact ? 18 : 30
+    property bool onboarding: backend.firstRun
     property string page: "general"
+    property bool returnToSetup: false
+    Component.onCompleted: if (onboarding) page = "setup"
+    Connections {
+        target: backend
+        function onPreferencesChanged() {
+            if (root.onboarding && backend.preferences.includes("finish")) {
+                root.onboarding = false
+                root.page = "general"
+            }
+        }
+    }
     property bool details: false
     readonly property var pages: [
         { id: "general", name: "Диктовка", icon: "mic" },
         { id: "keys", name: "Клавиши", icon: "keys" },
+        { id: "setup", name: "Omarchy", icon: "tune" },
         { id: "model", name: "Модель", icon: "chip" },
         { id: "about", name: "О программе", icon: "info" }
     ]
@@ -50,6 +63,7 @@ ApplicationWindow {
             .replace("CTRL", "Ctrl").replace("SHIFT", "Shift").replace("ALT", "Alt").replace("SUPER", "Super")
     }
     onPageChanged: {
+        if (page !== "keys") returnToSetup = false
         editor.listen("")
         scroll.contentY = 0
     }
@@ -85,6 +99,7 @@ ApplicationWindow {
                 joinStyle: ShapePath.RoundJoin
                 PathSvg {
                     path: ({
+                        tune: "M3 7h4 M13 7h8 M3 17h8 M17 17h4 M7 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M11 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
                         mic: "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3 M9 22h6",
                         keys: "M2 5h20v14H2z M5 9h.4 M9.5 9h.4 M14 9h.4 M18.5 9h.4 M5 12h.4 M9.5 12h.4 M14 12h.4 M18.5 12h.4 M8 15.5h8",
                         chip: "M5 5h14v14H5z M9 9h6v6H9z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3",
@@ -204,6 +219,51 @@ ApplicationWindow {
             font.bold: true
         }
     }
+    component Preference: Button {
+        id: pref
+        required property string option
+        required property string hint
+        readonly property bool on: backend.preferences.includes(option)
+        objectName: option
+        enabled: !backend.pending && !root.recording
+        Accessible.role: Accessible.CheckBox
+        Accessible.checked: on
+        Accessible.description: hint
+        Layout.fillWidth: true
+        implicitHeight: Math.max(62, words.implicitHeight + 20)
+        topInset: 0; bottomInset: 0
+        leftPadding: 8; rightPadding: 8; verticalPadding: 0
+        onClicked: backend.configure(option, !on)
+        background: Rectangle {
+            radius: root.corner
+            color: pref.hovered || pref.visualFocus ? root.surface : "transparent"
+            border.color: pref.visualFocus ? root.accent : "transparent"
+        }
+        contentItem: RowLayout {
+            spacing: 16
+            ColumnLayout {
+                id: words
+                Layout.fillWidth: true
+                spacing: 4
+                Body { text: pref.text; font.bold: true }
+                Caption { text: pref.hint }
+            }
+            Rectangle {
+                implicitWidth: 40; implicitHeight: 22
+                radius: 11
+                color: pref.on ? root.accent : root.mix(root.foreground, 0.19)
+                opacity: backend.pending === pref.option ? 0.5 : 1
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: pref.on ? 21 : 3
+                    width: 16; height: 16; radius: 8
+                    color: pref.on ? theme.accentForeground : root.foreground
+                    Behavior on x { NumberAnimation { duration: 120 } }
+                }
+            }
+        }
+    }
+
     component ModelDownload: Card {
         visible: !backend.modelReady
         title: "ПЕРВЫЙ ЗАПУСК"
@@ -310,7 +370,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     font.pixelSize: root.base + 12
                     font.bold: true
-                    text: root.pages.find(p => p.id === root.page).name
+                    text: root.page === "setup" && root.onboarding ? "С чего начать" : root.pages.find(p => p.id === root.page).name
                 }
                 Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: status.color }
                 Label {
@@ -419,6 +479,83 @@ ApplicationWindow {
                                     : "Настройте клавиши для диктовки в других приложениях.")
                             }
                             ActionButton { text: "Клавиши"; symbol: "arrow"; onClicked: root.page = "keys" }
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: root.page === "setup"
+                        spacing: 8
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 14
+                            Layout.bottomMargin: 8
+                            Symbol { icon: "wave"; ink: root.accent }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Body { text: "GigaAM v4"; font.bold: true }
+                                Caption { text: backend.modelReady ? "Модель готова к работе" : "Русская речь · 243 МиБ · работает без сети после загрузки" }
+                            }
+                            ActionButton {
+                                visible: !backend.modelReady
+                                symbol: "download"
+                                highlighted: true
+                                enabled: backend.downloadProgress < 0
+                                text: enabled ? "Скачать" : backend.downloadProgress + " %"
+                                onClicked: backend.downloadModel()
+                            }
+                            Symbol { visible: backend.modelReady; icon: "check"; ink: root.accent }
+                        }
+                        Body { visible: !!backend.downloadError; text: backend.downloadError; color: root.errorColor }
+                        Divider {}
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 14
+                            Symbol { icon: "keys"; ink: root.dim }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Body { text: "Клавиши диктовки"; font.bold: true }
+                                Caption {
+                                    text: shortcuts.connected ? [shortcuts.hold, shortcuts.toggle].filter(Boolean).map(root.keyLabel).join("  /  ")
+                                          : "Удерживайте клавишу или переключайте запись нажатием."
+                                }
+                            }
+                            ActionButton {
+                                text: shortcuts.connected ? "Изменить" : "Выбрать"
+                                onClicked: { root.returnToSetup = true; root.page = "keys" }
+                            }
+                        }
+                        Caption { text: "OMARCHY"; Layout.topMargin: 14 }
+                        Divider {}
+                        Preference {
+                            option: "startup"
+                            text: "Автозапуск"
+                            hint: "При входе в систему запускать в трее без окна."
+                        }
+                        Preference {
+                            option: "widget"
+                            text: "Виджет на панели"
+                            hint: backend.preferences.includes("unavailable") ? "Нет связи с оболочкой Omarchy."
+                                 : "Микрофон справа на панели для быстрой записи."
+                        }
+                        Preference {
+                            option: "system"
+                            text: "Системная диктовка"
+                            hint: on ? "Alt + пробел запускает Диктуй. Отключите для возврата к прежней диктовке."
+                                  : "Заменить текущую диктовку Omarchy для Alt + пробел и правого Alt."
+                        }
+                        Divider {}
+                        Body { visible: !!backend.setupError; text: backend.setupError; color: root.errorColor }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: root.onboarding
+                            Caption { text: "Вернуться к настройкам можно в разделе Omarchy." }
+                            ActionButton {
+                                text: "Готово"
+                                enabled: !backend.pending
+                                highlighted: backend.modelReady
+                                symbol: "arrow"
+                                onClicked: backend.configure("finish", true)
+                            }
                         }
                     }
                     ColumnLayout {
@@ -539,6 +676,7 @@ ApplicationWindow {
                                 onClicked: {
                                     editor.problem = shortcuts.apply(editor.hold, editor.toggle)
                                     editor.saved = !editor.problem
+                                    if (editor.saved && root.returnToSetup) root.page = "setup"
                                 }
                             }
                         }

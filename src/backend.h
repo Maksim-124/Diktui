@@ -9,6 +9,10 @@ class Theme;
 
 class Backend : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QStringList preferences READ preferences NOTIFY preferencesChanged)
+    Q_PROPERTY(QString pending READ pending NOTIFY preferencesChanged)
+    Q_PROPERTY(QString setupError READ setupError NOTIFY preferencesChanged)
+    Q_PROPERTY(bool firstRun READ firstRun CONSTANT)
     Q_PROPERTY(QString state READ state NOTIFY stateChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
     Q_PROPERTY(QString lastText READ lastText NOTIFY lastTextChanged)
@@ -26,6 +30,11 @@ public:
     explicit Backend(Theme &theme, QObject *parent = nullptr);
     ~Backend() override;
 
+    QStringList preferences() const { return m_preferences; }
+    QString pending() const { return m_pending; }
+    QString setupError() const { return m_setupError; }
+    bool firstRun() const { return m_firstRun; }
+    Q_INVOKABLE void configure(const QString &action, bool enabled);
     QString state() const;
     QString statusText() const;
     QString lastText() const { return m_lastText; }
@@ -55,6 +64,7 @@ public:
     QJsonObject handleCommand(const QString &command);
 
 signals:
+    void preferencesChanged();
     void stateChanged();
     void lastTextChanged();
     void errorTextChanged();
@@ -84,6 +94,9 @@ private:
     void cleanupFiles();
     bool writeWav(const QString &pcmPath, const QString &wavPath, qint64 dataBytes) const;
 
+    bool m_firstRun = true;
+    QStringList m_preferences;
+    QString m_pending, m_setupError;
     Theme &m_theme;
     State m_state = State::Idle;
     QString m_detail;

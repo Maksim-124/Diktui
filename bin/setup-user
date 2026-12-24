@@ -1,5 +1,5 @@
 #!/bin/sh
-# Configure Diktui for the current user: model, panel and autostart.
+# Set up the model and launcher for the current user.
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -7,7 +7,6 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 MODEL_URL="https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/main/gigaam-v4-e2e-rnnt-Q8_0.gguf"
 MODEL_SHA="debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29"
 
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 MODEL_DIR="$DATA_DIR/diktui/models"
 MODEL_PATH="$MODEL_DIR/gigaam-v4-e2e-rnnt-Q8_0.gguf"
@@ -21,8 +20,7 @@ usage() {
 
 Настраивает Диктуй для текущего пользователя:
 - проверяет или скачивает модель GigaAM v4;
-- копирует панель в ~/.config/omarchy/plugins/diktui-panel;
-- ставит ярлык, иконку и автозапуск.
+- ставит ярлык и иконку. Автозапуск и виджет можно включить в приложении.
 
 Опции:
   --diktui PATH       путь к установленному бинарнику diktui
@@ -70,13 +68,9 @@ fi
 [ -x "$diktui_bin" ] || die "diktui не исполняется: $diktui_bin"
 
 if [ -d "$ROOT/integration/panel" ]; then
-  PANEL_SRC="$ROOT/integration/panel"
-  AUTOSTART_SRC="$ROOT/integration/diktui-autostart.desktop"
   DESKTOP_SRC="$ROOT/integration/diktui.desktop"
   ICON_SRC="$ROOT/src/icons/diktui.svg"
 elif [ -d "$ROOT/share/diktui/panel" ]; then
-  PANEL_SRC="$ROOT/share/diktui/panel"
-  AUTOSTART_SRC="$ROOT/share/diktui/diktui-autostart.desktop"
   DESKTOP_SRC="$ROOT/share/diktui/diktui.desktop"
   ICON_SRC="$ROOT/share/diktui/diktui.svg"
 else
@@ -144,24 +138,7 @@ else
   fi
 fi
 
-# Panel plugin files. Enabling is done through Omarchy's own command if possible.
-plugin_dir="$CONFIG_DIR/omarchy/plugins/diktui-panel"
-mkdir -p "$plugin_dir"
-install -m644 "$PANEL_SRC/manifest.json" "$plugin_dir/manifest.json"
-install -m644 "$PANEL_SRC/Panel.qml" "$plugin_dir/Panel.qml"
-
-panel_state="файлы установлены"
-if command -v omarchy >/dev/null 2>&1; then
-  if omarchy plugin list 2>/dev/null | awk '$1 == "diktui.panel" && $2 == "enabled" {found=1} END {exit !found}'; then
-    panel_state="уже включена"
-  elif omarchy plugin enable diktui.panel right >/dev/null 2>&1; then
-    panel_state="включена в баре"
-  else
-    panel_state="файлы установлены, включите вручную: omarchy plugin enable diktui.panel right"
-  fi
-fi
-
-# Desktop entry, icon and autostart.
+# Desktop entry and icon.
 case "$diktui_bin" in
   *" "*) desktop_bin="\"$diktui_bin\"" ;;
   *) desktop_bin="$diktui_bin" ;;
@@ -180,15 +157,12 @@ render_desktop() {
 }
 
 render_desktop "$DESKTOP_SRC" "$DATA_DIR/applications/diktui.desktop" "Exec=$desktop_bin show"
-render_desktop "$AUTOSTART_SRC" "$CONFIG_DIR/autostart/diktui.desktop" "Exec=$desktop_bin --background"
 mkdir -p "$DATA_DIR/icons/hicolor/scalable/apps"
 install -m644 "$ICON_SRC" "$DATA_DIR/icons/hicolor/scalable/apps/diktui.svg"
 
 echo
 echo "Диктуй настроен."
 echo "  приложение: $diktui_bin"
-echo "  панель:     $panel_state"
 echo "  ярлык:      $DATA_DIR/applications/diktui.desktop"
-echo "  автозапуск: $CONFIG_DIR/autostart/diktui.desktop"
 
-echo "Откройте Диктуй → Клавиши, чтобы настроить диктовку."
+echo "Откройте Диктуй → Omarchy, чтобы настроить диктовку."
