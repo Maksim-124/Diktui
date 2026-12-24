@@ -3,6 +3,10 @@
 #include "theme.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QSaveFile>
 #include <QJsonArray>
 #include <QDataStream>
 #include <QDir>
@@ -16,6 +20,7 @@
 #include <QThread>
 
 #include <cmath>
+#include <memory>
 #include <cstdio>
 
 #include <unistd.h>
@@ -27,8 +32,8 @@ constexpr int kBytesPerSample = 2;
 constexpr qint64 kMinimumBytes = kSampleRate * kBytesPerSample / 5; // 0.2 s
 }
 
-Backend::Backend(QObject *parent)
-    : QObject(parent) {
+Backend::Backend(Theme &theme, QObject *parent)
+    : QObject(parent), m_theme(theme) {
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     m_modelPath = dataDir + "/models/gigaam-v4-e2e-rnnt-Q8_0.gguf";
     m_configPath = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/config.json";
@@ -97,8 +102,75 @@ bool Backend::modelReady() const {
     return m_modelReady;
 }
 
-QString Backend::shortcutText() const {
-    return "Mouse 5 (кнопка 9) · удержание";
+void Backend::downloadModel() {
+    if (m_progress >= 0 || m_modelReady)
+        return;
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/models";
+    if (m_modelPath != dir + "/gigaam-v4-e2e-rnnt-Q8_0.gguf" || !QDir().mkpath(dir)) {
+        m_downloadError = "Проверьте папку модели и путь в config.json.";
+        emit downloadChanged();
+        return;
+    }
+
+    auto *file = new QSaveFile(m_modelPath, this);
+    if (!file->open(QIODevice::WriteOnly)) {
+        m_downloadError = file->errorString();
+        file->deleteLater();
+        emit downloadChanged();
+        return;
+    }
+    m_downloadError.clear();
+    m_progress = 0;
+    emit downloadChanged();
+    auto *network = new QNetworkAccessManager(this);
+    network->setTransferTimeout(60000);
+    QNetworkRequest request(QUrl("https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/main/gigaam-v4-e2e-rnnt-Q8_0.gguf"));
+    auto *reply = network->get(request);
+    auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+    connect(reply, &QNetworkReply::readyRead, this, [this, file, reply, hash] {
+        const auto data = reply->readAll();
+        if (file->pos() + data.size() > 255076352 || file->write(data) != data.size()) {
+            m_downloadError = "Не удалось записать модель. Проверьте свободное место и повторите загрузку.";
+            reply->abort();
+            return;
+        }
+        hash->addData(data);
+        int percent = int(file->pos() * 100 / 255076352);
+        if (percent != m_progress) {
+            m_progress = percent;
+            emit downloadChanged();
+        }
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, network, reply, hash, file] {
+        if (m_downloadError.isEmpty()) {
+            if (reply->error() != QNetworkReply::NoError)
+                m_downloadError = "Ошибка загрузки. " + reply->errorString();
+            else if (hash->result().toHex() != "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29")
+                m_downloadError = "Файл не прошёл проверку. Повторите загрузку.";
+            else if (!file->commit())
+                m_downloadError = file->errorString();
+            else {
+                m_modelReady = true;
+                clearError();
+                emit modelReadyChanged();
+            }
+        }
+        file->deleteLater();
+        network->deleteLater();
+        m_progress = -1;
+        emit downloadChanged();
+    });
+}
+
+void Backend::preview() {
+    if (m_state == State::Recording) {
+        stop();
+    } else if (m_modelReady && m_state != State::Transcribing) {
+        clearError();
+        m_lastErrorDetails.clear();
+        m_preview = true;
+        beginRecording();
+    }
 }
 
 void Backend::setState(State state, const QString &detail) {
@@ -293,8 +365,11 @@ void Backend::applyDevices(const QString &output) {
         m_computeSummary = m_asrBackend + (selectedName.isEmpty() ? "" : " · " + selectedName);
     }
 
-    if (!hasVulkan && m_asrBackend == "vulkan")
+    if (!hasVulkan && m_asrBackend == "vulkan") {
+        m_asrBackend = "cpu";
+        m_asrDevice = -1;
         m_computeSummary = "CPU · запасной (Vulkan не найден)";
+    }
 
     emit computeSummaryChanged();
 }
@@ -308,10 +383,12 @@ void Backend::start() {
     if (m_state == State::Transcribing)
         return;
     if (!m_modelReady) {
-        setError("Модель GigaAM v4 не найдена:\n" + m_modelPath);
+        showSettings();
+        setError("Скачайте модель для распознавания речи.");
         return;
     }
     clearError();
+    m_preview = false;
     hideSettings();
     beginRecording();
 }
@@ -457,7 +534,7 @@ void Backend::finishRecording() {
     }
     QFile::remove(m_pcmPath);
     if (qEnvironmentVariableIsSet("DIKTUI_KEEP_AUDIO")) {
-        const QString keepPath = QDir::tempPath() + "/diktui-last.wav";
+        const QString keepPath = QDir::tempPath() + "/" + QCoreApplication::applicationName() + "-last.wav";
         QFile::remove(keepPath);
         QFile::copy(m_wavPath, keepPath);
     }
@@ -529,10 +606,10 @@ void Backend::transcribe(const QString &wavPath, bool allowCpuFallback) {
                 cleanupFiles();
                 m_lastText = text;
                 emit lastTextChanged();
-                if (m_autoPaste)
-                    pasteText(text);
+                if (m_preview)
+                    setState(State::Idle, "Готов");
                 else
-                    setState(State::Idle, "Текст в буфере");
+                    pasteText(text);
             });
 
     connect(m_transcriber, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -551,7 +628,8 @@ void Backend::transcribe(const QString &wavPath, bool allowCpuFallback) {
 
 bool Backend::shouldFallbackToCpu(const QString &details) const {
     const QString lower = details.toLower();
-    return lower.contains("does not match requested vulkan backend")
+    return lower.contains("vulkan backend requested but not available")
+        || lower.contains("does not match requested vulkan backend")
         || lower.contains("no vulkan devices")
         || (lower.contains("vulkan") && lower.contains("failed to initialize"))
         || (lower.contains("vulkan") && lower.contains("invalid argument"));
@@ -669,15 +747,15 @@ QString Backend::transcribeBinary() const {
     if (!override.isEmpty())
         return QString::fromLocal8Bit(override);
 
-    const QString installed = QStandardPaths::findExecutable("diktui-transcribe");
-    if (!installed.isEmpty())
-        return installed;
-
+    const QString sibling = QCoreApplication::applicationDirPath() + "/diktui-transcribe";
+    if (QFileInfo(sibling).isExecutable())
+        return sibling;
     const QString development = QDir(QCoreApplication::applicationDirPath()).filePath("asr/bin/transcribe-cli");
     if (QFileInfo::exists(development))
         return development;
 
-    return QStandardPaths::findExecutable("transcribe-cli");
+    const QString installed = QStandardPaths::findExecutable("diktui-transcribe");
+    return installed.isEmpty() ? QStandardPaths::findExecutable("transcribe-cli") : installed;
 }
 
 QString Backend::glowBinary() const {
@@ -708,7 +786,7 @@ void Backend::startGlow() {
     if (!active.waitForFinished(700))
         return;
     const QJsonObject window = QJsonDocument::fromJson(active.readAllStandardOutput()).object();
-    if (window.value("class").toString() == "diktui")
+    if (window.value("class").toString() == QCoreApplication::applicationName())
         return;
 
     const QJsonArray at = window.value("at").toArray();
@@ -720,17 +798,14 @@ void Backend::startGlow() {
     if (width <= 0 || height <= 0)
         return;
 
-    const QString color = Theme::readAccent(
-        QDir::homePath() + "/.local/state/omarchy/current/theme/colors.toml");
-
     m_glow = new QProcess(this);
     m_glow->setProgram(binary);
     m_glow->setArguments({"--x", QString::number(at.at(0).toInt()),
                           "--y", QString::number(at.at(1).toInt()),
                           "--w", QString::number(width),
                           "--h", QString::number(height),
-                          "--color", color,
-                          "--radius", "12",
+                          "--color", m_theme.accent().name(),
+                          "--radius", QString::number(m_theme.radius()),
                           "--parent", QString::number(QCoreApplication::applicationPid())});
     m_glow->start();
 }
@@ -751,9 +826,9 @@ void Backend::stopGlow() {
 QString Backend::runtimeDirectory() const {
     QString directory = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (directory.isEmpty())
-        directory = QDir::tempPath() + "/diktui-" + QString::number(getuid());
+        directory = QDir::tempPath() + "/" + QCoreApplication::applicationName() + "-" + QString::number(getuid());
     else
-        directory += "/diktui";
+        directory += "/" + QCoreApplication::applicationName();
     QDir().mkpath(directory);
     return directory;
 }
@@ -800,6 +875,7 @@ void Backend::transcribeFile(const QString &path) {
     }
 
     clearError();
+    m_preview = false;
     m_runtime = runtimeDirectory();
     m_wavPath = m_runtime + "/test.wav";
     m_outPath = m_runtime + "/result.txt";

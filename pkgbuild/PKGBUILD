@@ -44,8 +44,8 @@ build() {
   cmake -S "$srcdir/transcribe.cpp" -B "$srcdir/build-asr" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DTRANSCRIBE_BUILD_TESTS=OFF \
-    -DTRANSCRIBE_VULKAN=ON
-  cmake --build "$srcdir/build-asr"
+    -DTRANSCRIBE_X86_CONSERVATIVE=ON -DTRANSCRIBE_VULKAN=ON
+  cmake --build "$srcdir/build-asr" --target transcribe-cli -j"${JOBS:-2}"
 
   cd "$srcdir/diktui"
   qmake6 diktui.pro

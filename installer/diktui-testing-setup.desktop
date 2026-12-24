@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Установить Диктуй · Тест
+Comment=Установка тестового пакета через pacman
+Exec=/usr/bin/sh -c "exec ~/.local/share/applications/diktui-testing-setup"
+Icon=system-software-install
+Terminal=false
+Categories=Utility;
+Keywords=Diktui;Testing;

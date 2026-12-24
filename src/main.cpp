@@ -1,9 +1,11 @@
+#include "shortcuts.h"
 #include "backend.h"
 #include "theme.h"
 #include "tray.h"
 
 #include <QApplication>
 #include <QIcon>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -21,7 +23,7 @@
 
 namespace {
 QString serverName() {
-    return "diktui-" + QString::number(getuid());
+    return QCoreApplication::applicationName() + "-" + QString::number(getuid());
 }
 
 bool sendCommand(const QString &command, QJsonObject *reply = nullptr) {
@@ -47,7 +49,7 @@ bool ensureServer() {
     if (sendCommand("status"))
         return true;
 
-    QProcess::startDetached(QCoreApplication::applicationFilePath(), {});
+    QProcess::startDetached(QCoreApplication::applicationFilePath(), {"--background"});
     for (int attempt = 0; attempt < 20; ++attempt) {
         QThread::msleep(150);
         if (sendCommand("status"))
@@ -65,10 +67,11 @@ void printUsage() {
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
-    app.setApplicationName("diktui");
-    app.setApplicationVersion("0.1.0");
-    app.setApplicationDisplayName("Диктуй");
-    app.setDesktopFileName("diktui");
+    const bool testing = QFileInfo(app.applicationFilePath()).fileName() == "diktui-testing";
+    app.setApplicationName(testing ? "diktui-testing" : "diktui");
+    app.setApplicationVersion("0.2.0");
+    app.setApplicationDisplayName(testing ? "Диктуй · Тест" : "Диктуй");
+    app.setDesktopFileName(app.applicationName());
     app.setWindowIcon(QIcon(":/icons/diktui.svg"));
     app.setQuitOnLastWindowClosed(false);
 
@@ -83,7 +86,10 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (!action.isEmpty()) {
+    if (action == "--session" && arguments.size() == 3)
+        return sendCommand(arguments.last()) ? 0 : 1;
+
+    if (!action.isEmpty() && action != "--background") {
         if (action != "start" && action != "stop" && action != "toggle" && action != "show"
             && action != "hide" && action != "status" && action != "copy"
             && action != "clear-error" && action != "reset" && action != "refresh"
@@ -107,7 +113,7 @@ int main(int argc, char *argv[]) {
         return 0;
     }
 
-    if (sendCommand("show"))
+    if (sendCommand(action == "--background" ? "status" : "show"))
         return 0;
 
     QLocalServer server;
@@ -120,7 +126,9 @@ int main(int argc, char *argv[]) {
     QQuickStyle::setStyle("Material");
 
     Theme theme;
-    Backend backend;
+    Backend backend(theme);
+    Shortcuts shortcuts;
+    QObject::connect(&shortcuts, &Shortcuts::reloaded, &backend, &Backend::stop);
 
     QObject::connect(&server, &QLocalServer::newConnection, &backend, [&] {
         while (QLocalSocket *socket = server.nextPendingConnection()) {
@@ -146,10 +154,13 @@ int main(int argc, char *argv[]) {
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("shortcuts", &shortcuts);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
 
+    if (!arguments.contains("--background"))
+        backend.showSettings();
     return app.exec();
 }

@@ -2,124 +2,255 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Shapes
 
 ApplicationWindow {
     id: root
-
-    width: 960
-    height: 660
+    width: 940
+    height: 620
     minimumWidth: 720
     minimumHeight: 500
     visible: backend.settingsVisible
-    title: "Диктуй"
-    color: "#0f0f11"
-
-    Material.theme: Material.Dark
+    title: Qt.application.displayName || "Диктуй"
+    color: theme.background
+    font.family: theme.fontFamily
+    font.pixelSize: theme.textSize + 2
+    Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
-    Material.roundedScale: theme.radius
+    Material.foreground: theme.foreground
+    Material.background: theme.background
 
+    readonly property color foreground: theme.foreground
+    readonly property color accent: theme.accent
+    readonly property color dim: theme.colors.light_foreground || mix(foreground, 0.72)
+    readonly property color line: mix(foreground, 0.16)
+    readonly property color surface: theme.colors.lighter_background || mix(foreground, 0.06)
+    readonly property color sidebar: theme.colors.dark_background || mix(foreground, 0.035)
+    readonly property color errorColor: theme.colors.red
+    readonly property bool compact: width < 850
+    readonly property bool recording: backend.state === "recording"
+    readonly property bool busy: backend.state === "transcribing"
+    readonly property int base: theme.textSize
+    readonly property int corner: Math.min(12, theme.radius)
+    readonly property int gap: compact ? 18 : 30
     property string page: "general"
-    property bool showErrorDetails: false
+    property bool details: false
     readonly property var pages: [
-        { id: "general", title: "Общие" },
-        { id: "keys", title: "Клавиши" },
-        { id: "model", title: "Модель" },
-        { id: "microphone", title: "Микрофон" },
-        { id: "text", title: "Текст" },
-        { id: "dictionary", title: "Словарь" },
-        { id: "history", title: "История" },
-        { id: "about", title: "О программе" }
+        { id: "general", name: "Диктовка", icon: "mic" },
+        { id: "keys", name: "Клавиши", icon: "keys" },
+        { id: "model", name: "Модель", icon: "chip" },
+        { id: "about", name: "О программе", icon: "info" }
     ]
-    readonly property int cardRadius: Math.max(theme.radius, 10)
-    readonly property color surface: "#17171a"
-    readonly property color surfaceRaised: "#1d1d21"
-    readonly property color line: "#2a2a30"
-    readonly property color dim: "#9ca3af"
-
-    onClosing: function(close) {
+    function mix(color, opacity) {
+        return Qt.tint(theme.background, Qt.rgba(color.r, color.g, color.b, opacity))
+    }
+    function keyLabel(chord) {
+        return chord.replace("mouse:274", "Колёсико").replace("mouse:275", "Мышь 4")
+            .replace("mouse:276", "Мышь 5").replace("SPACE", "Пробел")
+            .replace("CTRL", "Ctrl").replace("SHIFT", "Shift").replace("ALT", "Alt").replace("SUPER", "Super")
+    }
+    onPageChanged: {
+        editor.listen("")
+        scroll.contentY = 0
+    }
+    onClosing: close => {
         close.accepted = false
         backend.hideSettings()
     }
-    onVisibleChanged: if (visible) {
-        raise()
-        requestActivate()
+    onVisibleChanged: {
+        if (visible) { raise(); requestActivate() }
+        else editor.listen("")
     }
-
+    onActiveChanged: if (!active && editor.listening) editor.listen("")
     Shortcut {
         sequence: "Escape"
-        context: Qt.ApplicationShortcut
+        enabled: !editor.listening
         onActivated: backend.hideSettings()
     }
 
-    component Card: Rectangle {
-        id: card
-        property string title
-        default property alias content: body.data
-        Layout.fillWidth: true
-        implicitHeight: layout.implicitHeight + 36
-        radius: root.cardRadius
-        color: root.surface
-        border.width: 1
-        border.color: root.line
-
-        ColumnLayout {
-            id: layout
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 10
-
-            Label {
-                text: card.title
-                color: root.dim
-                font.pixelSize: 12
-                visible: text.length > 0
-            }
-            ColumnLayout {
-                id: body
-                Layout.fillWidth: true
-                spacing: 10
+    component Symbol: Item {
+        id: glyph
+        required property string icon
+        property color ink: root.foreground
+        implicitWidth: 20
+        implicitHeight: 20
+        Shape {
+            width: 24; height: 24
+            transform: Scale { xScale: glyph.width / 24; yScale: glyph.height / 24 }
+            ShapePath {
+                strokeColor: glyph.ink
+                fillColor: "transparent"
+                strokeWidth: 1.8
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg {
+                    path: ({
+                        mic: "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3 M9 22h6",
+                        keys: "M2 5h20v14H2z M5 9h.4 M9.5 9h.4 M14 9h.4 M18.5 9h.4 M5 12h.4 M9.5 12h.4 M14 12h.4 M18.5 12h.4 M8 15.5h8",
+                        chip: "M5 5h14v14H5z M9 9h6v6H9z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3",
+                        info: "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0 M12 11v6 M12 7v.5",
+                        clear: "M6 6l12 12 M18 6L6 18",
+                        copy: "M8 8h13v13H8z M15 4V3H3v12h1",
+                        check: "M4 13l5 5L20 6",
+                        download: "M12 2v13 M6 9l6 6 6-6 M3 16v5h18v-5",
+                        stop: "M5 5h14v14H5z",
+                        arrow: "M5 12h14 M13 6l6 6-6 6",
+                        wave: "M2 10v4 M6 6v12 M10 2v20 M14 7v10 M18 4v16 M22 10v4"
+                    })[glyph.icon] || ""
+                }
             }
         }
     }
 
-    component NavItem: Rectangle {
-        id: nav
-        property string label
-        property string pageId
-        property bool active: root.page === pageId
+    component Caption: Label {
+        color: root.dim
+        font.pixelSize: root.base
+        font.letterSpacing: 0.4
+        wrapMode: Text.Wrap
         Layout.fillWidth: true
-        implicitHeight: 38
-        radius: root.cardRadius
-        color: hover.hovered && !active ? "#1c1c20" : "transparent"
-        Behavior on color { ColorAnimation { duration: 120 } }
-
-        HoverHandler { id: hover }
-        TapHandler { onTapped: root.page = nav.pageId }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            color: theme.accent
-            opacity: nav.active ? 0.14 : 0
+    }
+    component Body: Label {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        color: root.foreground
+        wrapMode: Text.Wrap
+        lineHeight: 1.15
+    }
+    component Divider: Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: 1
+        color: root.line
+    }
+    component ActionButton: Button {
+        id: action
+        property string symbol: ""
+        property bool plain: false
+        implicitHeight: Math.max(38, label.implicitHeight + 18)
+        implicitWidth: caption.implicitWidth + (plain ? 18 : 28)
+        topInset: 0; bottomInset: 0
+        padding: 0
+        opacity: enabled ? 1 : 0.45
+        font.pixelSize: root.base + 1
+        background: Rectangle {
+            radius: root.corner
+            color: action.highlighted ? root.accent : action.hovered ? root.mix(root.foreground, 0.1)
+                   : action.plain ? "transparent" : root.surface
+            opacity: action.down ? 0.72 : 1
+            border.color: action.visualFocus ? root.foreground : action.highlighted || action.plain ? "transparent" : root.line
         }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            spacing: 10
-
-            Rectangle {
-                width: 4
-                height: 16
-                radius: 2
-                color: nav.active ? theme.accent : "transparent"
+        contentItem: Item {
+            Row {
+                id: caption
+                anchors.centerIn: parent
+                spacing: label.visible ? 8 : 0
+                Symbol {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 17; height: 17
+                    visible: !!action.symbol
+                    icon: action.symbol
+                    ink: label.color
+                }
+                Label {
+                    id: label
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !!action.text
+                    text: action.text
+                    color: action.highlighted ? theme.accentForeground : root.foreground
+                    font.pixelSize: action.font.pixelSize
+                    font.bold: action.highlighted
+                }
             }
+        }
+    }
+    component Card: Rectangle {
+        id: card
+        default property alias content: body.data
+        property string title
+        Layout.fillWidth: true
+        implicitHeight: body.implicitHeight + 36
+        radius: root.corner
+        color: root.mix(root.foreground, 0.03)
+        border.color: root.line
+        ColumnLayout {
+            id: body
+            anchors.fill: parent
+            anchors.margins: 18
+            spacing: 14
+            Caption { visible: !!card.title; text: card.title }
+        }
+    }
+    component Keycap: Rectangle {
+        id: cap
+        required property string value
+        property bool selected: false
+        implicitWidth: Math.max(36, capText.implicitWidth + 18)
+        implicitHeight: capText.implicitHeight + 15
+        color: selected ? root.mix(root.accent, 0.10) : root.surface
+        radius: Math.min(4, root.corner)
+        border.color: selected ? root.mix(root.accent, 0.65) : root.mix(root.foreground, 0.36)
+        Rectangle {
+            anchors { bottom: parent.bottom; left: parent.left; right: parent.right; margins: 1 }
+            height: 2
+            color: cap.border.color
+            opacity: 0.6
+        }
+        Label {
+            id: capText
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: -1
+            text: cap.value
+            color: cap.selected ? root.accent : root.foreground
+            font.pixelSize: root.base + 1
+            font.bold: true
+        }
+    }
+    component ModelDownload: Card {
+        visible: !backend.modelReady
+        title: "ПЕРВЫЙ ЗАПУСК"
+        Body { text: "Скачайте модель GigaAM v4. После этого вы сможете диктовать без интернета."; font.pixelSize: root.base + 4 }
+        ProgressBar { Layout.fillWidth: true; visible: backend.downloadProgress >= 0; value: backend.downloadProgress / 100 }
+        Body { visible: !!backend.downloadError; color: root.errorColor; text: backend.downloadError }
+        ActionButton {
+            text: backend.downloadProgress >= 0 ? "Загрузка · " + backend.downloadProgress + " %" : "Скачать модель · 243 МиБ"
+            symbol: "download"
+            highlighted: true
+            enabled: backend.downloadProgress < 0
+            onClicked: backend.downloadModel()
+        }
+    }
+    component NavItem: Button {
+        id: nav
+        required property var entry
+        property bool current: root.page === entry.id
+        text: entry.name
+        Layout.fillWidth: true
+        implicitHeight: Math.max(42, navText.implicitHeight + 10)
+        padding: 0
+        topInset: 0; bottomInset: 0
+        leftPadding: 0; rightPadding: 0
+        onClicked: root.page = entry.id
+        background: Rectangle {
+            color: nav.current ? root.mix(root.accent, 0.12) : nav.hovered ? root.surface : "transparent"
+            radius: root.corner
+            border.color: nav.visualFocus ? root.accent : "transparent"
+            Rectangle {
+                height: 20; width: 3
+                anchors.verticalCenter: parent.verticalCenter
+                color: root.accent
+                visible: nav.current
+            }
+        }
+        contentItem: RowLayout {
+            spacing: 11
+            Symbol { Layout.leftMargin: 12; icon: nav.entry.icon; ink: navText.color }
             Label {
-                text: nav.label
-                color: nav.active ? theme.accent : "#e5e7eb"
-                font.pixelSize: 14
+                id: navText
                 Layout.fillWidth: true
+                color: nav.current ? root.accent : root.foreground
+                font.bold: nav.current
+                font.pixelSize: root.base + (root.compact ? 1 : 2)
+                text: nav.text
+                wrapMode: Text.Wrap
             }
         }
     }
@@ -127,492 +258,420 @@ ApplicationWindow {
     RowLayout {
         anchors.fill: parent
         spacing: 0
-
         Rectangle {
-            Layout.preferredWidth: 220
+            Layout.preferredWidth: root.compact ? 184 : 212
             Layout.fillHeight: true
-            color: "#141416"
-
+            color: root.sidebar
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 18
-                spacing: 8
-
+                anchors.margins: 12
+                spacing: 4
                 RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Rectangle {
-                        width: 34
-                        height: 34
-                        radius: 10
-                        color: theme.accent
-                        Label {
-                            anchors.centerIn: parent
-                            text: "Д"
-                            color: theme.accentForeground
-                            font.pixelSize: 18
-                            font.bold: true
-                        }
-                    }
-                    ColumnLayout {
-                        spacing: 0
-                        Label { text: "Диктуй"; font.pixelSize: 18; font.bold: true }
-                        Label { text: "локальная диктовка"; color: root.dim; font.pixelSize: 11 }
+                    Layout.leftMargin: 12
+                    Layout.topMargin: 14
+                    Layout.bottomMargin: 34
+                    spacing: 12
+                    Symbol { icon: "wave"; ink: root.accent; implicitWidth: 31; implicitHeight: 31 }
+                    Column {
+                        spacing: 2
+                        Label { text: "Диктуй"; font.pixelSize: root.base + 10; font.bold: true }
+                        Label { visible: Qt.application.name === "diktui-testing"; text: "TESTING"; color: root.accent; font.letterSpacing: 2; font.pixelSize: 10 }
                     }
                 }
-
-                Item { Layout.preferredHeight: 12 }
-
                 Repeater {
                     model: root.pages
-                    delegate: NavItem {
-                        required property var modelData
-                        label: modelData.title
-                        pageId: modelData.id
-                    }
+                    NavItem { required property var modelData; entry: modelData }
                 }
-
                 Item { Layout.fillHeight: true }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 54
-                    radius: root.cardRadius
-                    color: root.surface
-                    border.width: 1
-                    border.color: root.line
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 2
-                        Label { text: "GigaAM v4"; color: theme.accent; font.pixelSize: 12; font.bold: true }
-                        Label {
-                            text: backend.computeSummary
-                            color: root.dim
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
+                Divider {}
+                ColumnLayout {
+                    Layout.margins: 12
+                    spacing: 6
+                    Label { text: "GigaAM v4"; color: root.foreground; font.pixelSize: root.base + 1; font.bold: true }
+                    Caption {
+                        text: !backend.modelReady ? "Не загружена"
+                            : backend.computeSummary.startsWith("CPU") ? "Процессор"
+                            : backend.computeSummary.startsWith("Vulkan") ? "Видеокарта · Vulkan" : backend.computeSummary
+                        elide: Text.ElideRight
+                        maximumLineCount: 2
                     }
                 }
             }
         }
-
-        Item { Layout.fillWidth: true }
-
-        Rectangle {
-            Layout.fillHeight: true
-            Layout.preferredWidth: 1
-            color: root.line
-        }
-
+        Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: root.line }
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumWidth: 480
-            anchors.margins: 0
-            spacing: 16
-
-            Item { Layout.preferredHeight: 22 }
-
+            Layout.margins: root.gap
+            spacing: 22
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
-
                 Label {
-                    text: {
-                        for (var i = 0; i < root.pages.length; ++i)
-                            if (root.pages[i].id === root.page) return root.pages[i].title
-                        return ""
-                    }
-                    font.pixelSize: 24
+                    Layout.fillWidth: true
+                    font.pixelSize: root.base + 12
                     font.bold: true
+                    text: root.pages.find(p => p.id === root.page).name
                 }
-                Item { Layout.fillWidth: true }
-                Rectangle {
-                    implicitHeight: 28
-                    implicitWidth: statusLabel.implicitWidth + 20
-                    radius: 14
-                    color: backend.state === "recording" ? "#7f1d1d"
-                         : backend.state === "transcribing" ? "#1e3a5f"
-                         : backend.state === "error" ? "#7f1d1d"
-                         : "#1f2937"
-                    Label {
-                        id: statusLabel
-                        anchors.centerIn: parent
-                        text: backend.statusText
-                        font.pixelSize: 12
-                    }
+                Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: status.color }
+                Label {
+                    id: status
+                    color: backend.state === "error" ? root.errorColor : !backend.modelReady ? root.dim : root.accent
+                    font.pixelSize: root.base + 1
+                    text: backend.state === "error" ? "Ошибка" : !backend.modelReady ?
+                          (backend.downloadProgress >= 0 ? "Загрузка" : "Нужна модель")
+                          : root.recording ? "Запись" : root.busy ? "Распознавание" : "Готов"
                 }
             }
-
             Flickable {
+                id: scroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
                 contentWidth: width
-                contentHeight: pageColumn.implicitHeight
+                contentHeight: pagesColumn.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-
+                ScrollBar.vertical: ScrollBar { width: 5 }
                 ColumnLayout {
-                    id: pageColumn
+                    id: pagesColumn
                     width: parent.width
-                    spacing: 14
-
-                    // ---- General -------------------------------------------------
+                    spacing: 16
                     ColumnLayout {
-                        visible: root.page === "general"
                         Layout.fillWidth: true
-                        spacing: 14
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            visible: backend.errorText.length > 0
-                            spacing: 8
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: backend.errorText
-                                color: "#f87171"
-                                wrapMode: Text.Wrap
-                            }
+                        visible: root.page === "general"
+                        spacing: 18
+                        Card {
+                            visible: !!backend.errorText
+                            Body { text: backend.errorText; color: root.errorColor }
+                            Body { text: backend.errorDetails; visible: root.details; font.pixelSize: root.base }
                             RowLayout {
-                                Layout.fillWidth: true
-                                Button {
-                                    text: "Сбросить ошибку"
-                                    onClicked: backend.clearError()
-                                }
-                                Button {
-                                    text: "Сбросить движок"
-                                    onClicked: {
-                                        backend.resetEngine()
-                                        root.showErrorDetails = false
-                                    }
-                                }
-                                Item { Layout.fillWidth: true }
-                                Button {
-                                    text: root.showErrorDetails ? "Скрыть" : "Подробнее"
-                                    enabled: backend.errorDetails.length > 0
-                                    onClicked: root.showErrorDetails = !root.showErrorDetails
-                                }
-                            }
-                            TextArea {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: visible ? 120 : 0
-                                visible: root.showErrorDetails && backend.errorDetails.length > 0
-                                text: backend.errorDetails
-                                readOnly: true
-                                wrapMode: TextArea.Wrap
-                                color: "#fca5a5"
-                                font.pixelSize: 11
-                                background: Rectangle {
-                                    radius: 8
-                                    color: "#1f1414"
-                                    border.width: 1
-                                    border.color: "#7f1d1d"
-                                }
+                                ActionButton { text: "Сбросить ошибку"; onClicked: backend.clearError() }
+                                ActionButton { text: root.details ? "Скрыть" : "Подробнее"; onClicked: root.details = !root.details }
                             }
                         }
-
+                        ModelDownload {}
                         Card {
-                            title: "Диктовка"
-
+                            visible: backend.modelReady
+                            border.color: root.mix(root.accent, 0.38)
+                            color: root.mix(root.accent, 0.045)
                             RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 14
-
+                                spacing: 18
                                 ColumnLayout {
-                                    spacing: 3
-                                    Label { text: backend.shortcutText; font.pixelSize: 16 }
-                                    Label {
-                                        text: "Удерживайте — запись, отпустите — текст"
+                                    Layout.fillWidth: true
+                                    Label { text: "Пробная запись"; font.bold: true; font.pixelSize: root.base + 4 }
+                                    Body {
                                         color: root.dim
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.base + 1
+                                        text: root.recording ? "Говорите и нажмите «Остановить»." : "Проверьте микрофон. Текст появится ниже."
                                     }
                                 }
-                                Item { Layout.fillWidth: true }
-                                Button {
-                                    text: backend.state === "recording" ? "Остановить" : "Начать запись"
+                                ActionButton {
+                                    text: root.recording ? "Остановить" : "Начать запись"
+                                    symbol: root.recording ? "stop" : "mic"
                                     highlighted: true
-                                    onClicked: backend.toggle()
+                                    enabled: !root.busy
+                                    onClicked: backend.preview()
                                 }
                             }
                         }
-
                         Card {
-                            title: "Модель"
-
+                            visible: backend.modelReady
                             RowLayout {
-                                Layout.fillWidth: true
-                                ColumnLayout {
-                                    spacing: 3
-                                    Label {
-                                        text: backend.modelReady ? "GigaAM v4 Q8_0" : "Модель не найдена"
-                                        color: backend.modelReady ? "#e5e7eb" : "#f87171"
-                                        font.pixelSize: 15
-                                    }
-                                    Label {
-                                        text: backend.modelPath
-                                        color: root.dim
-                                        font.pixelSize: 11
-                                        elide: Text.ElideMiddle
-                                        Layout.fillWidth: true
-                                    }
-                                }
-                                Item { Layout.fillWidth: true }
-                                Label {
-                                    text: backend.modelReady ? "готова" : "нет файла"
-                                    color: backend.modelReady ? theme.accent : "#f87171"
-                                    font.pixelSize: 12
-                                }
-                            }
-                        }
-
-                        Card {
-                            title: "Последняя диктовка"
-
-                            TextArea {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 150
-                                text: backend.lastText
-                                readOnly: true
-                                wrapMode: TextArea.Wrap
-                                color: "#e5e7eb"
-                                placeholderText: "Здесь появится распознанный текст"
-                                background: Rectangle {
-                                    radius: 8
-                                    color: root.surfaceRaised
-                                    border.width: 1
-                                    border.color: root.line
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Label {
-                                    text: "Текст в буфере и вставлен через wtype"
-                                    color: root.dim
-                                    font.pixelSize: 11
-                                    visible: backend.lastText.length > 0
-                                }
-                                Item { Layout.fillWidth: true }
-                                Button {
-                                    text: "Копировать"
-                                    enabled: backend.lastText.length > 0
+                                Caption { text: "ПОСЛЕДНЯЯ ДИКТОВКА" }
+                                ActionButton {
+                                    text: "Копировать"; symbol: "copy"; plain: true
+                                    enabled: !!backend.lastText
                                     onClicked: backend.copyLast()
                                 }
                             }
+                            ScrollView {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: root.compact ? 82 : 125
+                                clip: true
+                                contentWidth: availableWidth
+                                TextEdit {
+                                    width: parent.width
+                                    text: backend.lastText
+                                    textFormat: TextEdit.PlainText
+                                    readOnly: true
+                                    selectByMouse: true
+                                    wrapMode: TextEdit.Wrap
+                                    color: root.foreground
+                                    font.pixelSize: root.base + 5
+                                    font.family: root.font.family
+                                    Body {
+                                        visible: !backend.lastText
+                                        text: "Здесь появится распознанный текст"
+                                        color: root.dim
+                                        width: parent.width
+                                    }
+                                }
+                            }
                         }
-
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 14
+                            Symbol { icon: "keys"; ink: root.dim }
+                            Body {
+                                text: shortcuts.error || (shortcuts.connected
+                                    ? [shortcuts.hold ? root.keyLabel(shortcuts.hold) + " · удержание" : "",
+                                       shortcuts.toggle ? root.keyLabel(shortcuts.toggle) + " · переключение" : ""].filter(Boolean).join("\n")
+                                    : "Настройте клавиши для диктовки в других приложениях.")
+                            }
+                            ActionButton { text: "Клавиши"; symbol: "arrow"; onClicked: root.page = "keys" }
+                        }
                     }
-
-                    // ---- Keys ----------------------------------------------------
                     ColumnLayout {
+                        id: editor
+                        Layout.fillWidth: true
                         visible: root.page === "keys"
-                        Layout.fillWidth: true
-                        spacing: 14
-
-                        Card {
-                            title: "Запись"
-                            KeyRow { keys: "Mouse 5 (кнопка 9)"; action: "удерживать — говорить" }
-                            KeyRow { keys: "Alt + Space"; action: "начать / остановить" }
-                            KeyRow { keys: "Alt + Alt_R"; action: "push-to-talk" }
-                            KeyRow { keys: "Escape"; action: "отменить запись" }
+                        spacing: root.compact ? 10 : 18
+                        property string hold: shortcuts.hold
+                        property string toggle: shortcuts.toggle
+                        property string listening: ""
+                        property string problem: ""
+                        property bool saved: false
+                        readonly property bool dirty: hold !== shortcuts.hold || toggle !== shortcuts.toggle
+                        function listen(which) {
+                            if (listening === which) return
+                            problem = ""
+                            saved = false
+                            listening = which
+                            shortcuts.setCapturing(!!which)
+                            if (which) forceActiveFocus()
                         }
-                        Card {
-                            title: "Где менять"
-                            Label {
-                                text: "Клавиша хранится в ~/.config/diktui/hotkeys.lua и подхватывается Hyprland. В следующей версии добавим перехват прямо в этом окне."
-                                color: root.dim
-                                wrapMode: Text.Wrap
-                                Layout.fillWidth: true
-                                font.pixelSize: 12
+                        function setKey(which, key) {
+                            if (key && key === (which === "hold" ? toggle : hold)) {
+                                problem = "Эта клавиша уже назначена другому режиму."
+                                return
                             }
+                            if (which === "hold") hold = key
+                            else toggle = key
+                            listen("")
+                            saved = false
+                            problem = ""
                         }
-                    }
-
-                    // ---- Model ---------------------------------------------------
-                    ColumnLayout {
-                        visible: root.page === "model"
-                        Layout.fillWidth: true
-                        spacing: 14
-
-                        Card {
-                            title: "Голосовая модель"
-                            Label { text: "GigaAM v4 E2E-RNNT"; font.pixelSize: 16 }
-                            Label {
-                                text: backend.modelPath
-                                color: root.dim
-                                wrapMode: Text.WrapAnywhere
-                                Layout.fillWidth: true
-                                font.pixelSize: 11
-                            }
-                            Label {
-                                text: backend.modelReady ? "Файл найден, 243 МиБ" : "Файл не найден"
-                                color: backend.modelReady ? theme.accent : "#f87171"
-                                font.pixelSize: 12
-                            }
+                        function accept(key, modifiers, mouse) {
+                            const result = shortcuts.capture(key, modifiers, mouse)
+                            if (result) setKey(listening, result)
+                            else problem = "Попробуйте F1–F24 или Ctrl, Alt, Super с буквой, цифрой или пробелом."
                         }
-                        Card {
-                            title: "Вычисления"
-                            KeyRow { keys: "Движок"; action: backend.computeSummary }
-                            KeyRow { keys: "Язык"; action: "русский" }
-                            KeyRow { keys: "Сеть"; action: "не используется" }
-                            Label {
-                                Layout.fillWidth: true
-                                visible: backend.deviceInfo.length > 0
-                                text: backend.deviceInfo
-                                color: root.dim
-                                font.pixelSize: 11
-                                wrapMode: Text.WrapAnywhere
-                            }
+                        Keys.onPressed: event => {
+                            if (!listening) return
+                            event.accepted = true
+                            if (event.isAutoRepeat) return
+                            if (event.key === Qt.Key_Escape) listen("")
+                            else if ([Qt.Key_Backspace, Qt.Key_Delete].includes(event.key)) setKey(listening, "")
+                            else if (![Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
+                                accept(event.key, event.modifiers, 0)
+                        }
+                        Body {
+                            text: "Выберите поле справа и нажмите клавишу или кнопку мыши."
+                            color: root.dim
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
                             RowLayout {
                                 Layout.fillWidth: true
-                                Button {
-                                    text: "Проверить устройства"
-                                    onClicked: backend.refreshDevices()
+                                Layout.margins: 12
+                                Caption { text: "РЕЖИМ ЗАПИСИ" }
+                                Caption { Layout.preferredWidth: root.compact ? 176 : 212; Layout.fillWidth: false; text: "НАЗНАЧЕНИЕ" }
+                            }
+                            Divider {}
+                            BindingRow {
+                                mode: "hold"
+                                name: "Удерживать"
+                                en: "Push to Talk"
+                                hint: "Удерживайте клавишу, пока говорите."
+                                chord: editor.hold
+                            }
+                            Divider {}
+                            BindingRow {
+                                mode: "toggle"
+                                name: "Переключение"
+                                en: "Toggle"
+                                hint: "Нажмите для начала и ещё раз для вставки."
+                                chord: editor.toggle
+                            }
+                            Divider {}
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: !!editor.listening
+                            spacing: 10
+                            Keycap { value: "Esc" }
+                            Caption { text: "Отмена" }
+                            Keycap { value: "Backspace" }
+                            Caption { text: "Убрать" }
+                        }
+                        Caption {
+                            visible: !editor.listening
+                            text: "Оба режима работают во всех окнах, пока Диктуй запущен."
+                        }
+                        Body {
+                            text: editor.problem || shortcuts.error
+                            visible: !!text
+                            color: root.errorColor
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Caption {
+                                text: editor.saved && !shortcuts.error ? "Сохранено" : ""
+                                color: root.accent
+                            }
+                            ActionButton {
+                                text: "Отменить"
+                                plain: true
+                                visible: editor.dirty
+                                onClicked: {
+                                    editor.listen("")
+                                    editor.hold = shortcuts.hold
+                                    editor.toggle = shortcuts.toggle
+                                    editor.problem = ""
                                 }
-                                Button {
-                                    text: "Сбросить движок"
-                                    enabled: backend.state !== "recording"
-                                    onClicked: backend.resetEngine()
-                                }
                             }
-                            Label {
-                                Layout.fillWidth: true
-                                text: "Если NVIDIA пропала после обновления драйвера, " +
-                                      "Диктуй временно считает на CPU. После перезагрузки " +
-                                      "проверьте устройства снова."
-                                color: root.dim
-                                font.pixelSize: 11
-                                wrapMode: Text.Wrap
-                            }
-                        }
-                    }
-
-                    // ---- Microphone ---------------------------------------------
-                    ColumnLayout {
-                        visible: root.page === "microphone"
-                        Layout.fillWidth: true
-                        spacing: 14
-                        Card {
-                            title: "Вход"
-                            Label { text: "Системный микрофон"; font.pixelSize: 16 }
-                            Label {
-                                text: "Запись идёт в 16 кГц, моно. Выбор устройства появится здесь же."
-                                color: root.dim
-                                wrapMode: Text.Wrap
-                                Layout.fillWidth: true
-                                font.pixelSize: 12
-                            }
-                        }
-                    }
-
-                    // ---- Text ---------------------------------------------------
-                    ColumnLayout {
-                        visible: root.page === "text"
-                        Layout.fillWidth: true
-                        spacing: 14
-                        Card {
-                            title: "Вставка"
-                            KeyRow { keys: "Автовставка"; action: "включена" }
-                            KeyRow { keys: "Обычные окна"; action: "Ctrl+V" }
-                            KeyRow { keys: "Терминалы"; action: "Ctrl+Shift+V (авто)" }
-                            Label {
-                                text: "Если вставка не удалась, текст остаётся в буфере обмена."
-                                color: root.dim
-                                wrapMode: Text.Wrap
-                                Layout.fillWidth: true
-                                font.pixelSize: 12
-                            }
-                        }
-                    }
-
-                    // ---- Dictionary ---------------------------------------------
-                    ColumnLayout {
-                        visible: root.page === "dictionary"
-                        Layout.fillWidth: true
-                        spacing: 14
-                        Card {
-                            title: "Словарь замен"
-                            Label {
-                                text: "Пока пусто. Сюда переедет твой словарь терминов и замен."
-                                color: root.dim
-                                wrapMode: Text.Wrap
-                                Layout.fillWidth: true
-                                font.pixelSize: 12
-                            }
-                        }
-                    }
-
-                    // ---- History ------------------------------------------------
-                    ColumnLayout {
-                        visible: root.page === "history"
-                        Layout.fillWidth: true
-                        spacing: 14
-                        Card {
-                            title: "Последняя диктовка"
-                            TextArea {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 220
-                                text: backend.lastText
-                                readOnly: true
-                                wrapMode: TextArea.Wrap
-                                color: "#e5e7eb"
-                                placeholderText: "История пока пуста"
-                                background: Rectangle {
-                                    radius: 8
-                                    color: root.surfaceRaised
-                                    border.width: 1
-                                    border.color: root.line
+                            ActionButton {
+                                text: "Применить"
+                                symbol: "check"
+                                highlighted: true
+                                enabled: !root.recording && !editor.listening && (editor.dirty || !!shortcuts.error)
+                                onClicked: {
+                                    editor.problem = shortcuts.apply(editor.hold, editor.toggle)
+                                    editor.saved = !editor.problem
                                 }
                             }
                         }
                     }
-
-                    // ---- About --------------------------------------------------
                     ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: root.page === "model"
+                        spacing: 16
+                        ModelDownload {}
+                        Card {
+                            visible: backend.modelReady
+                            title: "РАСПОЗНАВАНИЕ РЕЧИ"
+                            Body { text: "GigaAM v4 · русский язык · 243 МиБ"; font.bold: true }
+                            Caption { text: backend.modelPath; wrapMode: Text.WrapAnywhere }
+                        }
+                        Card {
+                            title: "ВЫЧИСЛЕНИЯ"
+                            Body { text: backend.computeSummary; font.bold: true }
+                            Caption { visible: !!backend.deviceInfo; text: backend.deviceInfo; wrapMode: Text.WrapAnywhere }
+                            RowLayout {
+                                ActionButton { text: "Проверить устройства"; onClicked: backend.refreshDevices() }
+                                ActionButton { text: "Сбросить движок"; enabled: !root.recording; onClicked: backend.resetEngine() }
+                            }
+                            Caption { text: "Если видеокарта недоступна, Диктуй использует процессор." }
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
                         visible: root.page === "about"
-                        Layout.fillWidth: true
-                        spacing: 14
+                        spacing: 16
                         Card {
-                            title: "Диктуй"
-                            Label { text: "0.1.0"; font.pixelSize: 16 }
-                            Label {
-                                text: "Локальная диктовка для Omarchy. GigaAM v4, Vulkan, без облака."
-                                color: root.dim
-                                wrapMode: Text.Wrap
-                                Layout.fillWidth: true
-                            }
+                            title: Qt.application.displayName + "  " + Qt.application.version
+                            Body { text: "Речь распознаётся на компьютере. После загрузки модели интернет для диктовки не нужен." }
+                        }
+                        Card {
+                            title: "МИКРОФОН"
+                            Body { text: "Системный микрофон · 16 кГц · моно" }
+                        }
+                        Card {
+                            title: "ВСТАВКА ТЕКСТА"
+                            Body { text: "При диктовке в других программах Диктуй копирует фразу в буфер обмена и нажимает Ctrl + V. Для терминалов используется Ctrl + Shift + V." }
+                            Caption { text: "Если вставка не сработала, вставьте текст вручную. Пробная запись остаётся в приложении." }
                         }
                     }
-
-                    Item { Layout.preferredHeight: 24 }
                 }
             }
         }
     }
 
-    component KeyRow: RowLayout {
-        property string keys
-        property string action
+    component BindingRow: Rectangle {
+        id: row
+        required property string mode
+        required property string name
+        required property string en
+        required property string hint
+        required property string chord
+        readonly property bool listening: editor.listening === mode
         Layout.fillWidth: true
-        spacing: 12
-        Label {
-            text: keys
-            color: "#e5e7eb"
-            font.pixelSize: 13
-            Layout.preferredWidth: 190
+        implicitHeight: Math.max(root.compact ? 84 : 100, bindingLayout.implicitHeight + 28)
+        color: listening ? root.mix(root.accent, 0.075) : field.hovered ? root.mix(root.foreground, 0.035) : "transparent"
+        RowLayout {
+            id: bindingLayout
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 10
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 7
+                Body {
+                    text: row.name + " (" + row.en + ")"
+                    font.pixelSize: root.base + 3
+                    font.bold: true
+                    color: row.listening ? root.accent : root.foreground
+                }
+                Caption { text: row.hint; font.pixelSize: root.base + 1 }
+            }
+            Button {
+                id: field
+                objectName: row.mode
+                text: row.listening ? "Нажмите…" : row.chord ? root.keyLabel(row.chord) : "Назначить"
+                Accessible.name: row.name + " " + text
+                enabled: !root.recording
+                Layout.preferredWidth: root.compact ? 144 : 178
+                implicitHeight: Math.max(54, caps.implicitHeight + 16)
+                padding: 0
+                topInset: 0; bottomInset: 0
+                onClicked: editor.listen(row.listening ? "" : row.mode)
+                background: Rectangle {
+                    color: row.listening ? root.mix(root.accent, 0.13) : root.sidebar
+                    radius: root.corner
+                    border.color: row.listening || field.hovered || field.visualFocus ? root.accent : root.line
+                    border.width: row.listening ? 2 : 1
+                }
+                contentItem: Item {
+                    Grid {
+                        id: caps
+                        anchors.centerIn: parent
+                        columns: Math.min(2, Math.max(1, row.chord.split(" + ").length))
+                        scale: Math.min(1, (parent.width - 10) / Math.max(1, implicitWidth))
+                        spacing: 5
+                        visible: !!row.chord && !row.listening
+                        Repeater {
+                            model: row.chord ? root.keyLabel(row.chord).split(" + ") : []
+                            Keycap { required property string modelData; value: modelData; selected: true }
+                        }
+                    }
+                    Label {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        visible: !caps.visible
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        wrapMode: Text.Wrap
+                        text: field.text
+                        color: row.listening ? root.accent : root.dim
+                        font.pixelSize: root.base + 1
+                    }
+                }
+            }
+            ActionButton {
+                symbol: "clear"
+                plain: true
+                enabled: !!row.chord || row.listening
+                opacity: enabled ? 1 : 0.15
+                Accessible.name: "Убрать назначение"
+                onClicked: editor.setKey(row.mode, "")
+            }
         }
-        Label {
-            text: action
-            color: root.dim
-            font.pixelSize: 13
-            Layout.fillWidth: true
-        }
+    }
+    MouseArea {
+        anchors.fill: parent
+        enabled: !!editor.listening
+        acceptedButtons: Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton
+        onPressed: mouse => editor.accept(0, mouse.modifiers, mouse.button)
     }
 }

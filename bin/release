@@ -1,0 +1,45 @@
+#!/bin/bash
+# Build the isolated testing package and a menu launcher for its GUI installer.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DIKTUI_SOURCE="$PWD"
+export BUILD_DIR="${BUILD_DIR:-$PWD/build}"
+output="${OUTPUT_DIR:-$BUILD_DIR}"
+mkdir -p "$output"
+output=$(realpath "$output")
+case "${1:-}" in
+  "") VULKAN=ON bin/build ;;
+  --no-build) ;;
+  *) echo 'Usage: bin/release [--no-build]' >&2; exit 1 ;;
+esac
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+cp pkgbuild/testing/PKGBUILD "$stage/"
+(
+  cd "$stage"
+  PACKAGER="Maksim-124 <215278284+Maksim-124@users.noreply.github.com>" makepkg --nosign --noconfirm
+  pkg=(diktui-testing-*.pkg.tar.zst)
+  # Local makepkg's .BUILDINFO names the home directory and every installed package.
+  # Keep pacman's file index in sync when excluding this private build metadata.
+  (
+    cd pkg/diktui-testing
+    gzip -dc .MTREE | sed '/^\.\/\.BUILDINFO /d' | gzip -n > ../index.gz
+    mv ../index.gz .MTREE
+    bsdtar --uid 0 --gid 0 --uname root --gname root -cf - .PKGINFO .MTREE usr \
+      | zstd -T2 -q -c > "$stage/payload.pkg"
+  )
+  if bsdtar -xOf payload.pkg | LC_ALL=C grep -aF "$HOME/" >/dev/null; then
+    echo "Package contains a local path. Rebuild the engine in a clean build directory." >&2
+    exit 1
+  fi
+  cp payload.pkg "$output/${pkg[0]}"
+  ld -r -b binary -o payload.o payload.pkg
+  # shellcheck disable=SC2046
+  g++ -fPIC -std=c++17 -Wall -Wextra -O2 -Wl,-z,noexecstack "$DIKTUI_SOURCE/installer/main.cpp" payload.o \
+    $(pkg-config --cflags --libs Qt6Widgets Qt6Network) -o diktui-testing-setup
+  strip diktui-testing-setup
+  cp "$DIKTUI_SOURCE/installer/diktui-testing-setup.desktop" .
+  tar --owner=0 --group=0 -czf "$output/Diktui-Testing-Omarchy.tar.gz" diktui-testing-setup{,.desktop}
+  cd "$output"
+  sha256sum "${pkg[0]}" Diktui-Testing-Omarchy.tar.gz >SHA256SUMS
+)

@@ -5,13 +5,8 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 MODEL="${MODEL:-$HOME/.local/share/diktui/models/gigaam-v4-e2e-rnnt-Q8_0.gguf}"
 WAV="${1:-$ROOT/vendor/transcribe.cpp/samples/ru.wav}"
-BACKEND="${BACKEND:-vulkan}"
-DEVICE="${DEVICE:-1}"
+set -- -m "$MODEL" -l ru -q "$WAV"
+if [ -n "${BACKEND:-}" ]; then set -- --backend "$BACKEND" "$@"; fi
+if [ -n "${DEVICE:-}" ]; then set -- --device "$DEVICE" "$@"; fi
 
-"$ROOT/build/asr/bin/transcribe-cli" \
-  -m "$MODEL" \
-  --backend "$BACKEND" \
-  --device "$DEVICE" \
-  -l ru \
-  -q \
-  "$WAV"
+"${BUILD_DIR:-$ROOT/build}/asr/bin/transcribe-cli" "$@"

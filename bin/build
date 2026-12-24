@@ -1,13 +1,16 @@
 #!/bin/sh
-# Build the Diktui Qt app.
+# Build the app, glow and recognizer with one command.
 set -eu
-
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-mkdir -p "$ROOT/build"
-cd "$ROOT/build"
-
+export BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
+case "${1:-}" in
+  "") "$ROOT/bin/build-asr" ;;
+  --app-only) ;;
+  *) echo "Использование: bin/build [--app-only]" >&2; exit 1 ;;
+esac
+mkdir -p "$BUILD_DIR"
+cd "$BUILD_DIR"
 qmake6 "$ROOT/diktui.pro"
-make -j"$(nproc)"
+make -j"${JOBS:-2}"
 "$ROOT/bin/build-glow"
-
-echo "Built $ROOT/build/diktui"
+echo "Готово: $BUILD_DIR/diktui"

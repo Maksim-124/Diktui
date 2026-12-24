@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export BUILD_DIR="${BUILD_DIR:-$PWD/build}"
+bin/build --app-only
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp/cache"
+export HYPRLAND_INSTANCE_SIGNATURE="" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+export PATH="$tmp:$PATH"
+export DIKTUI_ISOLATED_TEST=1
+
+cat > "$tmp/hyprctl" <<'STUB'
+#!/bin/bash
+if [[ $1 == -j && $2 == getoption ]]; then
+  echo '{"int":6}'
+elif [[ $1 == -j && $2 == binds ]]; then
+  echo '[{"key":"F3","modmask":4,"description":"Reserved"}]'
+elif [[ $1 == eval ]]; then
+  printf '%s\n' "$2" >> "$HOME/test.lua"
+  echo ok
+else
+  exit 1
+fi
+STUB
+chmod +x "$tmp/hyprctl"
+# shellcheck disable=SC2046
+g++ -std=c++17 -fPIC -Isrc tests/ui.cpp "$BUILD_DIR"/{backend,shortcuts,theme,moc_backend,moc_shortcuts,moc_theme,qrc_resources}.o \
+    $(pkg-config --cflags --libs Qt6Widgets Qt6Quick Qt6QuickControls2 Qt6Test) -o "$tmp/ui"
+if [[ -n ${TEST_MODEL:-} ]]; then
+  mkdir -p "$XDG_DATA_HOME/diktui-testing/models"
+  ln -s "$TEST_MODEL" "$XDG_DATA_HOME/diktui-testing/models/gigaam-v4-e2e-rnnt-Q8_0.gguf"
+  export DIKTUI_TRANSCRIBE="$BUILD_DIR/asr/bin/transcribe-cli" VK_DRIVER_FILES=/dev/null
+  printf '%s\n' '#!/bin/sh' 'cat "$HOME/sample.pcm"' 'exec sleep 10' >"$tmp/parec"
+  chmod +x "$tmp/parec"
+  ffmpeg -loglevel error -i vendor/transcribe.cpp/samples/ru.wav -ar 16000 -ac 1 -f s16le "$tmp/sample.pcm"
+fi
+"$tmp/ui"
+hyprland --verify-config -c "$tmp/test.lua" 2>&1 | grep -F 'config ok'

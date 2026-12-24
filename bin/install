@@ -3,6 +3,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
 MODE="user"
 DO_BUILD="yes"
 model_flag=""
@@ -50,20 +51,19 @@ if [ "$MODE" = "system" ] && [ "$(id -u)" -eq 0 ]; then
 fi
 
 if [ "$DO_BUILD" = "yes" ]; then
-  "$ROOT/bin/build-asr"
   "$ROOT/bin/build"
 fi
 
-for file in "$ROOT/build/diktui" "$ROOT/build/asr/bin/transcribe-cli" "$ROOT/build/diktui-glow"; do
+for file in "$BUILD_DIR/diktui" "$BUILD_DIR/asr/bin/transcribe-cli" "$BUILD_DIR/diktui-glow"; do
   [ -x "$file" ] || die "не найден $file. Запустите установку без --no-build."
 done
 
 if [ "$MODE" = "system" ]; then
   command -v sudo >/dev/null 2>&1 || die "для --system нужен sudo."
   BINDIR="/usr/bin"
-  sudo install -Dm755 "$ROOT/build/diktui" "$BINDIR/diktui"
-  sudo install -Dm755 "$ROOT/build/asr/bin/transcribe-cli" "$BINDIR/diktui-transcribe"
-  sudo install -Dm755 "$ROOT/build/diktui-glow" "/usr/lib/diktui/diktui-glow"
+  sudo install -Dm755 "$BUILD_DIR/diktui" "$BINDIR/diktui"
+  sudo install -Dm755 "$BUILD_DIR/asr/bin/transcribe-cli" "$BINDIR/diktui-transcribe"
+  sudo install -Dm755 "$BUILD_DIR/diktui-glow" "/usr/lib/diktui/diktui-glow"
   sudo install -Dm755 "$ROOT/integration/omarchy-dictation-diktui" "$BINDIR/omarchy-dictation-diktui"
   sudo install -Dm644 "$ROOT/integration/diktui.desktop" "/usr/share/applications/diktui.desktop"
   sudo install -Dm644 "$ROOT/src/icons/diktui.svg" "/usr/share/icons/hicolor/scalable/apps/diktui.svg"
@@ -72,9 +72,9 @@ if [ "$MODE" = "system" ]; then
 else
   BINDIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
   mkdir -p "$BINDIR"
-  install -Dm755 "$ROOT/build/diktui" "$BINDIR/diktui"
-  install -Dm755 "$ROOT/build/asr/bin/transcribe-cli" "$BINDIR/diktui-transcribe"
-  install -Dm755 "$ROOT/build/diktui-glow" "$BINDIR/diktui-glow"
+  install -Dm755 "$BUILD_DIR/diktui" "$BINDIR/diktui"
+  install -Dm755 "$BUILD_DIR/asr/bin/transcribe-cli" "$BINDIR/diktui-transcribe"
+  install -Dm755 "$BUILD_DIR/diktui-glow" "$BINDIR/diktui-glow"
   install -Dm755 "$ROOT/integration/omarchy-dictation-diktui" "$BINDIR/omarchy-dictation-diktui"
   DIKTUI_BIN="$BINDIR/diktui"
   case ":$PATH:" in

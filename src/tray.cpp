@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QIcon>
 #include <QMenu>
+#include <QPainter>
 #include <QSystemTrayIcon>
 
 Tray::Tray(Backend *backend, Theme *theme, QObject *parent)
@@ -39,7 +40,6 @@ Tray::Tray(Backend *backend, Theme *theme, QObject *parent)
     connect(m_backend, &Backend::errorTextChanged, this, &Tray::update);
     connect(m_theme, &Theme::changed, this, &Tray::applyStyle);
     applyStyle();
-    update();
 }
 
 Tray::~Tray() {
@@ -54,35 +54,45 @@ void Tray::show() {
 void Tray::applyStyle() {
     m_menu->setStyleSheet(QString(R"(
         QMenu {
-            background-color: #17171a;
-            color: #e5e7eb;
-            border: 1px solid #2a2a30;
+            background-color: %3;
+            color: %4;
+            border: 1px solid %5;
             padding: 6px;
         }
         QMenu::item {
             padding: 8px 30px 8px 14px;
-            border-radius: 6px;
+            border-radius: %7px;
         }
         QMenu::item:selected {
             background-color: %1;
             color: %2;
         }
         QMenu::item:disabled {
-            color: #9ca3af;
+            color: %6;
         }
         QMenu::separator {
             height: 1px;
-            background: #2a2a30;
+            background: %5;
             margin: 5px 10px;
         }
-    )").arg(m_theme->accent(), m_theme->accentForeground()));
+    )").arg(m_theme->accent().name(), m_theme->accentForeground().name(),
+           m_theme->background().name(), m_theme->foreground().name(),
+           m_theme->colors()["muted"].value<QColor>().name(),
+           m_theme->colors().value("light_foreground", m_theme->foreground()).value<QColor>().name(),
+           QString::number(m_theme->radius())));
+    update();
 }
 
 void Tray::update() {
     const QString state = m_backend->state();
     const bool recording = state == "recording";
-    m_icon->setIcon(QIcon(recording ? ":/icons/diktui-recording.svg" : ":/icons/diktui.svg"));
-    m_icon->setToolTip("Диктуй — " + m_backend->statusText());
+    QPixmap icon = QIcon(recording ? ":/icons/diktui-recording.svg" : ":/icons/diktui.svg").pixmap(64);
+    QPainter painter(&icon);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(icon.rect(), recording ? m_theme->accent() : m_theme->foreground());
+    painter.end();
+    m_icon->setIcon(QIcon(icon));
+    m_icon->setToolTip(QApplication::applicationDisplayName() + " — " + m_backend->statusText());
     m_status->setText("Диктуй — " + m_backend->statusText());
     m_toggle->setText(recording ? "Остановить запись" : "Начать запись");
 }

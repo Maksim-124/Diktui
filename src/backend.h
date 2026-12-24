@@ -5,6 +5,8 @@
 #include <QProcess>
 #include <QTimer>
 
+class Theme;
+
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString state READ state NOTIFY stateChanged)
@@ -14,13 +16,14 @@ class Backend : public QObject {
     Q_PROPERTY(bool modelReady READ modelReady NOTIFY modelReadyChanged)
     Q_PROPERTY(QString modelPath READ modelPath CONSTANT)
     Q_PROPERTY(bool settingsVisible READ settingsVisible NOTIFY settingsVisibleChanged)
-    Q_PROPERTY(QString shortcutText READ shortcutText CONSTANT)
+    Q_PROPERTY(int downloadProgress READ downloadProgress NOTIFY downloadChanged)
+    Q_PROPERTY(QString downloadError READ downloadError NOTIFY downloadChanged)
     Q_PROPERTY(QString computeSummary READ computeSummary NOTIFY computeSummaryChanged)
     Q_PROPERTY(QString deviceInfo READ deviceInfo NOTIFY computeSummaryChanged)
     Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorTextChanged)
 
 public:
-    explicit Backend(QObject *parent = nullptr);
+    explicit Backend(Theme &theme, QObject *parent = nullptr);
     ~Backend() override;
 
     QString state() const;
@@ -30,7 +33,10 @@ public:
     bool modelReady() const;
     QString modelPath() const { return m_modelPath; }
     bool settingsVisible() const { return m_settingsVisible; }
-    QString shortcutText() const;
+    int downloadProgress() const { return m_progress; }
+    QString downloadError() const { return m_downloadError; }
+    Q_INVOKABLE void downloadModel();
+    Q_INVOKABLE void preview();
     QString computeSummary() const { return m_computeSummary; }
     QString deviceInfo() const { return m_deviceInfo; }
     QString errorDetails() const { return m_lastErrorDetails; }
@@ -53,6 +59,7 @@ signals:
     void lastTextChanged();
     void errorTextChanged();
     void modelReadyChanged();
+    void downloadChanged();
     void settingsVisibleChanged();
     void computeSummaryChanged();
 
@@ -77,6 +84,7 @@ private:
     void cleanupFiles();
     bool writeWav(const QString &pcmPath, const QString &wavPath, qint64 dataBytes) const;
 
+    Theme &m_theme;
     State m_state = State::Idle;
     QString m_detail;
     QString m_lastText;
@@ -92,6 +100,9 @@ private:
     int m_asrDevice = 1;
     QString m_inputDevice;
     QString m_pasteMode = "auto";
+    bool m_preview = false;
+    int m_progress = -1;
+    QString m_downloadError;
     bool m_autoPaste = true;
     bool m_modelReady = false;
     bool m_settingsVisible = false;

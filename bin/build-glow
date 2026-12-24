@@ -3,11 +3,12 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-mkdir -p "$ROOT/build"
+BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
+mkdir -p "$BUILD_DIR"
 
 CFLAGS="$(pkg-config --cflags gtk4-layer-shell-0 gtk4)"
 LIBS="$(pkg-config --libs gtk4-layer-shell-0 gtk4)"
 
 # shellcheck disable=SC2086
-gcc $CFLAGS -O2 -Wall -Wextra -o "$ROOT/build/diktui-glow" "$ROOT/glow/glow.c" $LIBS -lm
-echo "Built $ROOT/build/diktui-glow"
+gcc $CFLAGS -O2 -Wall -Wextra -o "$BUILD_DIR/diktui-glow" "$ROOT/glow/glow.c" $LIBS -lm
+echo "Built $BUILD_DIR/diktui-glow"

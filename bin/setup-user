@@ -1,5 +1,5 @@
 #!/bin/sh
-# Configure Diktui for the current user: model, hotkeys, panel and autostart.
+# Configure Diktui for the current user: model, panel and autostart.
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -21,10 +21,8 @@ usage() {
 
 Настраивает Диктуй для текущего пользователя:
 - проверяет или скачивает модель GigaAM v4;
-- устанавливает hotkeys.lua с путём к diktui;
 - копирует панель в ~/.config/omarchy/plugins/diktui-panel;
-- ставит ярлык, иконку и автозапуск;
-- печатает строки, которые нужно добавить в ~/.config/hypr/bindings.lua.
+- ставит ярлык, иконку и автозапуск.
 
 Опции:
   --diktui PATH       путь к установленному бинарнику diktui
@@ -71,14 +69,12 @@ if [ -z "$diktui_bin" ]; then
 fi
 [ -x "$diktui_bin" ] || die "diktui не исполняется: $diktui_bin"
 
-if [ -f "$ROOT/integration/hotkeys.lua" ] && [ -d "$ROOT/integration/panel" ]; then
-  HOTKEYS_SRC="$ROOT/integration/hotkeys.lua"
+if [ -d "$ROOT/integration/panel" ]; then
   PANEL_SRC="$ROOT/integration/panel"
   AUTOSTART_SRC="$ROOT/integration/diktui-autostart.desktop"
   DESKTOP_SRC="$ROOT/integration/diktui.desktop"
   ICON_SRC="$ROOT/src/icons/diktui.svg"
-elif [ -f "$ROOT/share/diktui/hotkeys.lua" ] && [ -d "$ROOT/share/diktui/panel" ]; then
-  HOTKEYS_SRC="$ROOT/share/diktui/hotkeys.lua"
+elif [ -d "$ROOT/share/diktui/panel" ]; then
   PANEL_SRC="$ROOT/share/diktui/panel"
   AUTOSTART_SRC="$ROOT/share/diktui/diktui-autostart.desktop"
   DESKTOP_SRC="$ROOT/share/diktui/diktui.desktop"
@@ -111,7 +107,7 @@ download_file() {
 }
 
 model_state="missing"
-if [ -f "$MODEL_PATH" ]; then
+if [ "$download_model" != "no" ] && [ -f "$MODEL_PATH" ]; then
   if sha_ok "$MODEL_PATH"; then
     model_state="ok"
   else
@@ -122,10 +118,7 @@ fi
 if [ "$model_state" = "ok" ]; then
   echo "Модель уже на месте: $MODEL_PATH"
 elif [ "$download_model" = "no" ]; then
-  [ "$model_state" = "bad" ] && warn "файл модели не совпадает с SHA-256: $MODEL_PATH"
-  echo "Модель не проверялась. Скачать её можно вручную:"
-  echo "  mkdir -p \"$MODEL_DIR\""
-  echo "  curl -L -o \"$MODEL_PATH\" \"$MODEL_URL\""
+  echo "Модель можно скачать из окна приложения."
 else
   do_download="no"
   if [ "$download_model" = "yes" ]; then
@@ -149,24 +142,6 @@ else
     echo "  mkdir -p \"$MODEL_DIR\""
     echo "  curl -L -o \"$MODEL_PATH\" \"$MODEL_URL\""
   fi
-fi
-
-# Hotkeys for Hyprland, with the actual path to the installed binary.
-mkdir -p "$CONFIG_DIR/diktui"
-lua_path=$(printf '%s' "$diktui_bin" | sed 's/\\/\\\\/g; s/"/\\"/g')
-LUA_PATH="$lua_path" awk '
-  /^local diktui = "diktui"$/ {
-    print "local diktui = \"" ENVIRON["LUA_PATH"] "\""
-    next
-  }
-  { print }
-' "$HOTKEYS_SRC" > "$CONFIG_DIR/diktui/hotkeys.lua"
-chmod 644 "$CONFIG_DIR/diktui/hotkeys.lua"
-
-bindings_file="$CONFIG_DIR/hypr/bindings.lua"
-bindings_connected="no"
-if [ -f "$bindings_file" ] && grep -q 'diktui/hotkeys.lua' "$bindings_file"; then
-  bindings_connected="yes"
 fi
 
 # Panel plugin files. Enabling is done through Omarchy's own command if possible.
@@ -205,41 +180,15 @@ render_desktop() {
 }
 
 render_desktop "$DESKTOP_SRC" "$DATA_DIR/applications/diktui.desktop" "Exec=$desktop_bin show"
-render_desktop "$AUTOSTART_SRC" "$CONFIG_DIR/autostart/diktui.desktop" "Exec=$desktop_bin"
+render_desktop "$AUTOSTART_SRC" "$CONFIG_DIR/autostart/diktui.desktop" "Exec=$desktop_bin --background"
 mkdir -p "$DATA_DIR/icons/hicolor/scalable/apps"
 install -m644 "$ICON_SRC" "$DATA_DIR/icons/hicolor/scalable/apps/diktui.svg"
 
 echo
 echo "Диктуй настроен."
 echo "  приложение: $diktui_bin"
-echo "  hotkeys:    $CONFIG_DIR/diktui/hotkeys.lua"
 echo "  панель:     $panel_state"
 echo "  ярлык:      $DATA_DIR/applications/diktui.desktop"
 echo "  автозапуск: $CONFIG_DIR/autostart/diktui.desktop"
 
-if [ "$bindings_connected" = "yes" ]; then
-  echo
-  echo "Бинд Mouse 5 уже подключён в $bindings_file."
-  echo "После установки или обновления выполните: hyprctl reload"
-else
-  echo
-  echo "Подключите бинды Hyprland. Добавьте в $bindings_file:"
-  cat <<'EOF'
-
--- Diktui managed shortcuts BEGIN
-dofile((os.getenv("HOME") or "") .. "/.config/diktui/hotkeys.lua")
--- Diktui managed shortcuts END
-EOF
-  echo "Затем выполните: hyprctl reload"
-fi
-
-if command -v omarchy-dictation-use >/dev/null 2>&1; then
-  current_dictation="$(omarchy-default-dictation 2>/dev/null || true)"
-  if [ "$current_dictation" = "diktui" ]; then
-    echo "Системная диктовка Omarchy: уже diktui."
-  else
-    echo
-    echo "Чтобы сделать Диктуй системной диктовкой Omarchy:"
-    echo "  omarchy-dictation-use diktui"
-  fi
-fi
+echo "Откройте Диктуй → Клавиши, чтобы настроить диктовку."

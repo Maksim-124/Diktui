@@ -7,6 +7,10 @@ VENDOR="$ROOT/vendor/transcribe.cpp"
 REMOTE="https://github.com/handy-computer/transcribe.cpp.git"
 COMMIT="fcdf11ce393741db1bf7a84c9d3b6d74c6684866" # v0.6.0
 
+if [ -d "$VENDOR/.git" ] && [ "$(git -C "$VENDOR" rev-parse HEAD 2>/dev/null)" = "$COMMIT" ]; then
+  exit 0
+fi
+
 if [ ! -d "$VENDOR/.git" ]; then
   mkdir -p "$VENDOR"
   git -C "$VENDOR" init -q

@@ -1,0 +1,27 @@
+# Bundle a local bin/build tree. bin/release sets both paths explicitly.
+pkgname=diktui-testing
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Диктуй · Тест — локальная диктовка для Omarchy"
+arch=('x86_64')
+url="https://github.com/Maksim-124/Diktui/tree/testing"
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'gtk4' 'gtk4-layer-shell'
+         'hyprland' 'pipewire-pulse' 'libpulse' 'wl-clipboard' 'wtype' 'vulkan-icd-loader')
+options=('!debug')
+
+package() {
+    local lib="$pkgdir/usr/lib/$pkgname"
+    local licenses="$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm755 "$BUILD_DIR/diktui" "$lib/$pkgname"
+    install -Dm755 "$BUILD_DIR/asr/bin/transcribe-cli" "$lib/diktui-transcribe"
+    install -Dm755 "$BUILD_DIR/diktui-glow" "$lib/diktui-glow"
+    install -d "$pkgdir/usr/bin"
+    ln -s "../lib/$pkgname/$pkgname" "$pkgdir/usr/bin/$pkgname"
+    cd "$DIKTUI_SOURCE"
+    install -Dm644 integration/diktui-testing.desktop "$pkgdir/usr/share/applications/$pkgname.desktop"
+    install -Dm644 src/icons/diktui.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$pkgname.svg"
+    install -Dm644 LICENSE "$licenses/LICENSE"
+    install -Dm644 vendor/transcribe.cpp/LICENSE "$licenses/transcribe.cpp"
+    install -Dm644 vendor/transcribe.cpp/ggml/LICENSE "$licenses/ggml"
+}

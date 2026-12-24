@@ -4,14 +4,17 @@ set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 VENDOR="$ROOT/vendor/transcribe.cpp"
-BUILD="$ROOT/build/asr"
+BUILD="${BUILD_DIR:-$ROOT/build}/asr"
 
 "$ROOT/bin/fetch-asr"
 
 cmake -S "$VENDOR" -B "$BUILD" \
+  -DCMAKE_C_FLAGS="-ffile-prefix-map=$ROOT=/usr/src/diktui -ffile-prefix-map=$BUILD=/usr/src/build" \
+  -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$ROOT=/usr/src/diktui -ffile-prefix-map=$BUILD=/usr/src/build" \
   -DCMAKE_BUILD_TYPE=Release \
   -DTRANSCRIBE_BUILD_TESTS=OFF \
-  -DTRANSCRIBE_VULKAN=ON
-cmake --build "$BUILD" -j"$(nproc)"
+  -DTRANSCRIBE_X86_CONSERVATIVE=ON \
+  -DTRANSCRIBE_VULKAN="${VULKAN:-ON}"
+cmake --build "$BUILD" --target transcribe-cli -j"${JOBS:-2}"
 
 echo "Built $BUILD/bin/transcribe-cli"
