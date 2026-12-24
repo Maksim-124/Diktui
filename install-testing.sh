@@ -9,9 +9,9 @@ if [[ $(uname -m) != x86_64 ]] || ! command -v pacman >/dev/null; then
   echo 'Этот пакет предназначен для Omarchy x86_64.' >&2
   exit 1
 fi
-base=https://raw.githubusercontent.com/Maksim-124/Diktui/679e7e74925a2f762f2ab5b407bc18c0e31e7146/downloads
-pkg=diktui-testing-0.2.2-1-x86_64.pkg.tar.zst
-sha=b18a1cab695a23ef9f75344552ba82e7c0134ababf7824d8a40d2a220c7a4470
+base=https://raw.githubusercontent.com/Maksim-124/Diktui/5cbe5b7772fe88a109ace0773ba3e30357e2f4ab/downloads
+pkg=diktui-testing-0.2.3-1-x86_64.pkg.tar.zst
+sha=3f0a00823df8c4fdfac1306ed6ea491917e753867dff939da3477e603f25986f
 dir=$(mktemp -d)
 trap 'rm -f -- "$dir/$pkg"; rmdir -- "$dir"' EXIT
 cd "$dir"
