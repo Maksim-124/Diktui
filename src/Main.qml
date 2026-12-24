@@ -50,6 +50,7 @@ ApplicationWindow {
     readonly property var pages: [
         { id: "general", name: "Диктовка", icon: "mic" },
         { id: "keys", name: "Клавиши", icon: "keys" },
+        { id: "indicator", name: "Индикатор", icon: "wave" },
         { id: "setup", name: "Omarchy", icon: "tune" },
         { id: "model", name: "Модель", icon: "chip" },
         { id: "about", name: "О программе", icon: "info" }
@@ -701,6 +702,103 @@ ApplicationWindow {
                                     if (editor.saved && root.returnToSetup) root.page = "setup"
                                 }
                             }
+                        }
+                    }
+                    ColumnLayout {
+                        id: placement
+                        Layout.fillWidth: true
+                        visible: root.page === "indicator"
+                        spacing: 16
+                        property bool failed: false
+                        function save(x, y) {
+                            failed = !backend.moveIndicator(Math.round(x), Math.round(y))
+                        }
+                        Body {
+                            text: "Перетащите индикатор или нажмите в нужном месте на схеме экрана."
+                            color: root.dim
+                        }
+                        Rectangle {
+                            id: screenMap
+                            objectName: "screenMap"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(302, root.height * 0.46, width * 0.56)
+                            color: root.sidebar
+                            radius: root.corner
+                            border.color: pointer.pressed ? root.accent : root.line
+                            Repeater {
+                                model: 2
+                                Rectangle {
+                                    required property int index
+                                    anchors.centerIn: parent
+                                    width: index ? 1 : parent.width - 18
+                                    height: index ? parent.height - 18 : 1
+                                    color: root.line
+                                }
+                            }
+                            Rectangle {
+                                id: marker
+                                width: 76; height: 26; radius: 13
+                                color: "#10141c"
+                                border.color: root.accent
+                                x: 10 + (screenMap.width - width - 20) * (pointer.pressed ? pointer.px : backend.indicatorPosition.x) / 1000
+                                y: 10 + (screenMap.height - height - 20) * (pointer.pressed ? pointer.py : backend.indicatorPosition.y) / 1000
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 2
+                                    Repeater {
+                                        model: [3,6,9,5,12,16,7,5,11,8,4,7,3]
+                                        Rectangle {
+                                            required property int modelData
+                                            width: 2; height: modelData; radius: 1
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: root.accent
+                                        }
+                                    }
+                                }
+                            }
+                            MouseArea {
+                                id: pointer
+                                anchors.fill: parent
+                                preventStealing: true
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.CrossCursor
+                                property real px
+                                property real py
+                                function axis(v, size, inset) {
+                                    const p = 1000 * (v - inset) / (size - 2 * inset)
+                                    return Math.abs(p - 500) < 18 ? 500 : Math.max(0, Math.min(1000, p))
+                                }
+                                function updatePoint(mouse) {
+                                    px = axis(mouse.x, width, marker.width / 2 + 10)
+                                    py = axis(mouse.y, height, marker.height / 2 + 10)
+                                }
+                                onPressed: mouse => updatePoint(mouse)
+                                onPositionChanged: mouse => { if (pressed) updatePoint(mouse) }
+                                onReleased: mouse => {
+                                    updatePoint(mouse)
+                                    placement.save(px, py)
+                                }
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            ActionButton {
+                                text: "Показать на экране"
+                                symbol: "wave"
+                                highlighted: true
+                                enabled: !root.recording && !root.busy
+                                onClicked: backend.previewIndicator()
+                            }
+                            Item { Layout.fillWidth: true }
+                            ActionButton {
+                                text: "Вернуть вниз"
+                                enabled: backend.indicatorPosition.x !== 500 || backend.indicatorPosition.y !== 1000
+                                onClicked: placement.save(500, 1000)
+                            }
+                        }
+                        Caption {
+                            text: placement.failed ? "Не удалось сохранить положение. Проверьте config.json."
+                                : "Положение сохраняется сразу. Предпросмотр длится 3 секунды и не включает микрофон."
+                            color: placement.failed ? root.errorColor : root.dim
                         }
                     }
                     ColumnLayout {

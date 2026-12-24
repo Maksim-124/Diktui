@@ -22,14 +22,18 @@ typedef struct {
     double red, green, blue;
     const char *pcm;
     double levels[21];
-    gboolean thinking;
+    int indicator_x, indicator_y; // thousandths of the usable monitor area
+    gboolean thinking, demo;
     GtkWidget *area;
 } Glow;
 
 static gboolean tick(gpointer data) {
     Glow *glow = data;
     glow->phase += 0.12;
-    if (glow->pcm && !glow->thinking) {
+    if (glow->demo) {
+        for (int i = 0; i < 21; ++i)
+            glow->levels[i] = fabs(sin(i * .76 - glow->phase) * sin(i * .16 + glow->phase * .4));
+    } else if (glow->pcm && !glow->thinking) {
         int fd = open(glow->pcm, O_RDONLY | O_CLOEXEC);
         if (fd < 0) glow->thinking = TRUE;
         else {
@@ -83,8 +87,10 @@ static void draw(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpoin
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
     // A small live waveform, followed by three traveling dots during ASR.
-    if (glow->pcm) {
-        const double cx = width / 2.0, cy = height - 58;
+    if (glow->pcm || glow->demo) {
+        // Keep the center fixed when the waveform shrinks to three dots.
+        const double cx = width / 2.0 + (glow->indicator_x - 500) * MAX(0, width - 178) / 1000.0;
+        const double cy = height / 2.0 + (glow->indicator_y - 500) * MAX(0, height - 116) / 1000.0;
         const double half = glow->thinking ? 34 : 69;
         rounded_rect(cr, cx - half, cy - 20, 2 * half, 40, 20);
         cairo_set_source_rgba(cr, 0.035, 0.045, 0.065, 0.94);
@@ -218,7 +224,7 @@ static void activate(GtkApplication *app, gpointer data) {
 }
 
 int main(int argc, char **argv) {
-    Glow glow = {.width = 0, .height = 0, .radius = 12, .phase = 0};
+    Glow glow = {.radius = 12, .indicator_x = 500, .indicator_y = 1000};
     long parent = 0;
     const char *color = "#FFD60A";
 
@@ -232,6 +238,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(arg, "--w")) glow.width = atof(value);
         else if (!strcmp(arg, "--h")) glow.height = atof(value);
         else if (!strcmp(arg, "--radius")) glow.radius = atof(value);
+        else if (!strcmp(arg, "--demo")) glow.demo = TRUE;
+        else if (!strcmp(arg, "--indicator-x")) glow.indicator_x = CLAMP(atoi(value), 0, 1000);
+        else if (!strcmp(arg, "--indicator-y")) glow.indicator_y = CLAMP(atoi(value), 0, 1000);
         else if (!strcmp(arg, "--pcm")) glow.pcm = value;
         else if (!strcmp(arg, "--color")) color = value;
         else if (!strcmp(arg, "--parent")) parent = atol(value);

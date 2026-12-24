@@ -8,7 +8,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp/cache"
 export HYPRLAND_INSTANCE_SIGNATURE="" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export PATH="$tmp:$PATH"
-export DIKTUI_ISOLATED_TEST=1
+export DIKTUI_ISOLATED_TEST=1 DIKTUI_GLOW=/usr/bin/true
 export DBUS_SESSION_BUS_ADDRESS=disabled:
 cat > "$tmp/omarchy-shell" <<'STUB'
 #!/bin/bash
@@ -60,7 +60,7 @@ fi
 "$tmp/ui"
 # Qt consumes --session and its value. Exercise the real child process and
 # socket with a mock recorder, without opening the microphone or pasting.
-export TMPDIR="$tmp" DIKTUI_GLOW=/usr/bin/true
+export TMPDIR="$tmp"
 mkdir -p "$XDG_DATA_HOME/diktui-testing/models"
 if [[ -z ${TEST_MODEL:-} ]]; then
   truncate -s 60M "$XDG_DATA_HOME/diktui-testing/models/gigaam-v4-e2e-rnnt-Q8_0.gguf"

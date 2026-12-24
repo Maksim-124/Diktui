@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <QPoint>
 #include <QProcess>
 #include <QTimer>
 
@@ -9,6 +10,7 @@ class Theme;
 
 class Backend : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QPoint indicatorPosition READ indicatorPosition NOTIFY indicatorPositionChanged)
     Q_PROPERTY(QStringList preferences READ preferences NOTIFY preferencesChanged)
     Q_PROPERTY(QString pending READ pending NOTIFY preferencesChanged)
     Q_PROPERTY(QString setupError READ setupError NOTIFY preferencesChanged)
@@ -30,6 +32,9 @@ public:
     explicit Backend(Theme &theme, QObject *parent = nullptr);
     ~Backend() override;
 
+    QPoint indicatorPosition() const { return m_indicatorPosition; }
+    Q_INVOKABLE bool moveIndicator(int x, int y);
+    Q_INVOKABLE void previewIndicator();
     QStringList preferences() const { return m_preferences; }
     QString pending() const { return m_pending; }
     QString setupError() const { return m_setupError; }
@@ -64,6 +69,7 @@ public:
     QJsonObject handleCommand(const QString &command);
 
 signals:
+    void indicatorPositionChanged();
     void preferencesChanged();
     void stateChanged();
     void lastTextChanged();
@@ -85,7 +91,7 @@ private:
     void applyDevices(const QString &output);
     void pasteText(const QString &text);
     bool copyToClipboard(const QString &text);
-    void startGlow();
+    void startGlow(bool demo = false);
     void stopGlow();
     QString glowBinary() const;
     QString transcribeBinary() const;
@@ -107,6 +113,7 @@ private:
     QString m_deviceInfo;
     QString m_modelPath;
     QString m_configPath;
+    QPoint m_indicatorPosition{500, 1000};
     QString m_runtime;
     QString m_language = "ru";
     QString m_asrBackend = "vulkan";

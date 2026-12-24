@@ -42,6 +42,9 @@ Backend::Backend(Theme &theme, QObject *parent)
     QFile config(m_configPath);
     if (config.open(QIODevice::ReadOnly)) {
         const auto object = QJsonDocument::fromJson(config.readAll()).object();
+        const auto pos = object.value("indicatorPosition").toObject();
+        m_indicatorPosition = QPoint(qBound(0, pos.value("x").toInt(500), 1000),
+                                     qBound(0, pos.value("y").toInt(1000), 1000));
         m_modelPath = object.value("modelPath").toString(m_modelPath);
         m_language = object.value("language").toString(m_language);
         m_asrBackend = object.value("asrBackend").toString(m_asrBackend);
@@ -771,7 +774,37 @@ QString Backend::glowBinary() const {
     return QFileInfo::exists(libexec) ? libexec : QString();
 }
 
-void Backend::startGlow() {
+bool Backend::moveIndicator(int x, int y) {
+    const QPoint pos(qBound(0, x, 1000), qBound(0, y, 1000));
+    if (pos == m_indicatorPosition) return true;
+    QFile config(m_configPath);
+    QJsonObject settings;
+    if (config.exists()) {
+        if (!config.open(QIODevice::ReadOnly)) return false;
+        const auto doc = QJsonDocument::fromJson(config.readAll());
+        if (!doc.isObject()) return false;
+        settings = doc.object();
+        config.close();
+    }
+    settings.insert("indicatorPosition", QJsonObject{{"x", pos.x()}, {"y", pos.y()}});
+    const auto bytes = QJsonDocument(settings).toJson();
+    QSaveFile file(m_configPath);
+    if (!QDir().mkpath(QFileInfo(m_configPath).absolutePath()) || !file.open(QIODevice::WriteOnly)
+        || file.write(bytes) != bytes.size() || !file.commit()) return false;
+    m_indicatorPosition = pos;
+    emit indicatorPositionChanged();
+    if (m_state == State::Recording || (m_state == State::Transcribing && m_glow))
+        startGlow();
+    else if (m_glow)
+        stopGlow();
+    return true;
+}
+
+void Backend::previewIndicator() {
+    if (m_state == State::Idle || m_state == State::Error) startGlow(true);
+}
+
+void Backend::startGlow(bool demo) {
     stopGlow();
     const QString binary = glowBinary();
     if (binary.isEmpty())
@@ -783,7 +816,7 @@ void Backend::startGlow() {
     const auto window = QJsonDocument::fromJson(active.readAllStandardOutput()).object();
     const auto at = window.value("at").toArray();
     const auto size = window.value("size").toArray();
-    const bool frame = !m_preview && window.value("class").toString() != QCoreApplication::applicationName()
+    const bool frame = !demo && !m_preview && window.value("class").toString() != QCoreApplication::applicationName()
         && at.size() >= 2 && size.size() >= 2;
 
     m_glow = new QProcess(this);
@@ -792,10 +825,18 @@ void Backend::startGlow() {
                           "--y", QString::number(at[1].toInt()),
                           "--w", QString::number(frame ? size[0].toInt() : 0),
                           "--h", QString::number(frame ? size[1].toInt() : 0),
-                          "--pcm", m_pcmPath,
+                          "--indicator-x", QString::number(m_indicatorPosition.x()),
+                          "--indicator-y", QString::number(m_indicatorPosition.y()),
+                          demo ? "--demo" : "--pcm", demo ? QStringLiteral("1") : m_pcmPath,
                           "--color", m_theme.accent().name(),
                           "--radius", QString::number(m_theme.radius()),
                           "--parent", QString::number(QCoreApplication::applicationPid())});
+    if (demo) {
+        auto *preview = m_glow;
+        QTimer::singleShot(3000, preview, [this, preview] {
+            if (m_glow == preview) stopGlow();
+        });
+    }
     m_glow->start();
 }
 
