@@ -58,6 +58,24 @@ fi
 STUB
 chmod +x "$tmp/pactl"
 
+cat > "$tmp/transcribe-cli" <<'STUB'
+#!/bin/bash
+if [[ $1 == --list-devices ]]; then
+cat <<'OUT'
+2 compute device(s):
+  [0] Test Vulkan GPU
+      name=Vulkan0  kind=vulkan  type=gpu  id=0000:01:00.0  uuid=test
+      memory: 4.00 GiB total, 3.00 GiB free
+  [1] Test CPU
+      name=CPU  kind=cpu  type=cpu  id=(none)  uuid=(none)
+      memory: 8.00 GiB total, 8.00 GiB free
+OUT
+else
+  exit 1
+fi
+STUB
+chmod +x "$tmp/transcribe-cli"
+
 cat > "$tmp/hyprctl" <<'STUB'
 #!/bin/bash
 if [[ $1 == -j && $2 == getoption ]]; then
@@ -103,6 +121,7 @@ diktui-testing --background &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
 for i in {1..100}; do [[ -S "$tmp/diktui-testing-$UID" ]] && break; sleep .05; done
+diktui-testing status | jq -e '.engine == "gigaam-v4" and .engineLabel == "GigaAM v4" and .engineVersion == "0.6.0" and .computeMode == "cpu" and .backend == "cpu"'
 timeout 5 diktui-testing --diktui-session start
 diktui-testing status | jq -e '.state == "recording"'
 grep -qx -- '--device=bluez_input.headset' "$tmp/parec.args"

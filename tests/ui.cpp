@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     if (!qEnvironmentVariableIsSet("DIKTUI_ISOLATED_TEST")) return 1;
     app.setApplicationName("diktui-testing");
     QQuickStyle::setStyle("Material");
-    app.setApplicationVersion("0.2.4");
+    app.setApplicationVersion("0.2.5");
     app.setApplicationDisplayName("Диктуй · Бета");
     QTemporaryDir directory;
     assert(directory.isValid());
@@ -134,7 +134,10 @@ int main(int argc, char **argv) {
     assert(backend.microphones().size() == 3);
     assert(backend.microphoneError().isEmpty());
     assert(backend.inputDevice().isEmpty());
-    assert(hasText("Версия 0.2.4") && hasText("БЕТА"));
+    assert(hasText("Версия 0.2.5") && hasText("БЕТА"));
+    assert(backend.engineLabel() == "GigaAM v4" && backend.engineVersion() == "0.6.0");
+    assert(hasText("Движок 0.6.0"));
+    assert(backend.computeMode() == "gpu");
     shot("microphone");
     click("Встроенный микрофон");
     assert(backend.inputDevice() == "alsa_input.internal");
@@ -146,6 +149,20 @@ int main(int argc, char **argv) {
     assert(hasText("Речь распознаётся локально. После загрузки модели интернет для диктовки не нужен."));
     assert(hasText("Bluetooth-микрофон · 16 кГц · моно"));
     shot("about");
+    window->setProperty("page", "model");
+    QTest::qWait(200);
+    for (int i = 0; i < 100 && backend.computeSummary() == "Проверяю…"; ++i) QTest::qWait(50);
+    click("Видеокарта (GPU)");
+    for (int i = 0; i < 100 && backend.computeSummary() == "Проверяю…"; ++i) QTest::qWait(50);
+    assert(backend.computeMode() == "gpu");
+    if (!qEnvironmentVariableIsSet("TEST_MODEL"))
+        assert(backend.computeSummary().startsWith("Vulkan"));
+    else
+        assert(backend.computeSummary().startsWith("CPU"));
+    click("Процессор (CPU)");
+    for (int i = 0; i < 100 && !backend.computeSummary().startsWith("CPU"); ++i) QTest::qWait(50);
+    assert(backend.computeMode() == "cpu" && backend.computeSummary().startsWith("CPU"));
+    shot("compute");
     window->setProperty("page", "indicator");
     QTest::qWait(300);
     assert(backend.indicatorPosition() == QPoint(500, 1000));
@@ -167,6 +184,7 @@ int main(int argc, char **argv) {
     Backend next(theme);
     assert(next.indicatorPosition() == backend.indicatorPosition());
     assert(next.inputDevice() == "bluez_input.headset");
+    assert(next.computeMode() == "cpu");
     assert(!next.firstRun());
     window->setProperty("page", "keys");
     shot("configured");

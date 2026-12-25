@@ -22,6 +22,7 @@ Panel {
   property string lastText: ""
   property string errorText: ""
   property string stateText: "Готов"
+  property string engineLabel: "GigaAM v4"
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -85,6 +86,7 @@ Panel {
         root.lastText = String(data.text || "")
         root.errorText = String(data.error || "")
         root.stateText = root.errorText.length > 0 ? "Ошибка" : String(data.status || "Готов")
+        root.engineLabel = String(data.engineLabel || root.engineLabel)
       } catch (error) {
       }
     }
@@ -250,7 +252,7 @@ Panel {
           RowLayout {
             width: parent.width
             Text {
-              text: "GigaAM v4 · локально"
+              text: root.engineLabel + " · локально"
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall

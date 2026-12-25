@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine.h"
+
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
@@ -25,10 +27,17 @@ class Backend : public QObject {
     Q_PROPERTY(QString lastText READ lastText NOTIFY lastTextChanged)
     Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
     Q_PROPERTY(bool modelReady READ modelReady NOTIFY modelReadyChanged)
-    Q_PROPERTY(QString modelPath READ modelPath CONSTANT)
+    Q_PROPERTY(QString modelPath READ modelPath NOTIFY engineChanged)
+    Q_PROPERTY(QString engineId READ engineId NOTIFY engineChanged)
+    Q_PROPERTY(QString engineLabel READ engineLabel NOTIFY engineChanged)
+    Q_PROPERTY(QString engineVersion READ engineVersion NOTIFY engineChanged)
+    Q_PROPERTY(QString engineRuntime READ engineRuntime NOTIFY engineChanged)
+    Q_PROPERTY(QString modelSizeLabel READ modelSizeLabel NOTIFY engineChanged)
+    Q_PROPERTY(QString engineLanguageLabel READ engineLanguageLabel NOTIFY engineChanged)
     Q_PROPERTY(bool settingsVisible READ settingsVisible NOTIFY settingsVisibleChanged)
     Q_PROPERTY(int downloadProgress READ downloadProgress NOTIFY downloadChanged)
     Q_PROPERTY(QString downloadError READ downloadError NOTIFY downloadChanged)
+    Q_PROPERTY(QString computeMode READ computeMode NOTIFY computeModeChanged)
     Q_PROPERTY(QString computeSummary READ computeSummary NOTIFY computeSummaryChanged)
     Q_PROPERTY(QString deviceInfo READ deviceInfo NOTIFY computeSummaryChanged)
     Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorTextChanged)
@@ -53,11 +62,18 @@ public:
     QString errorText() const { return m_errorText; }
     bool modelReady() const;
     QString modelPath() const { return m_modelPath; }
+    QString engineId() const { return m_engine.id; }
+    QString engineLabel() const { return m_engine.label(); }
+    QString engineVersion() const { return m_engine.runtimeVersion; }
+    QString engineRuntime() const { return m_engine.runtimeName; }
+    QString modelSizeLabel() const { return m_engine.modelSizeLabel; }
+    QString engineLanguageLabel() const { return m_engine.languageLabel; }
     bool settingsVisible() const { return m_settingsVisible; }
     int downloadProgress() const { return m_progress; }
     QString downloadError() const { return m_downloadError; }
     Q_INVOKABLE void downloadModel();
     Q_INVOKABLE void preview();
+    QString computeMode() const { return m_computeMode; }
     QString computeSummary() const { return m_computeSummary; }
     QString deviceInfo() const { return m_deviceInfo; }
     QString errorDetails() const { return m_lastErrorDetails; }
@@ -74,6 +90,7 @@ public:
     Q_INVOKABLE void clearError();
     Q_INVOKABLE void resetEngine();
     Q_INVOKABLE void refreshDevices();
+    Q_INVOKABLE bool setComputeMode(const QString &mode);
     Q_INVOKABLE void transcribeFile(const QString &path);
 
     QJsonObject handleCommand(const QString &command);
@@ -87,6 +104,8 @@ signals:
     void lastTextChanged();
     void errorTextChanged();
     void modelReadyChanged();
+    void engineChanged();
+    void computeModeChanged();
     void downloadChanged();
     void settingsVisibleChanged();
     void computeSummaryChanged();
@@ -124,9 +143,11 @@ private:
     QString m_errorText;
     QString m_lastErrorDetails;
     QString m_computeSummary = "Проверяю…";
+    QString m_computeMode = "gpu";
     QString m_deviceInfo;
     QString m_modelPath;
     QString m_configPath;
+    AsrEngineProfile m_engine = EngineCatalog::gigaamV4();
     QPoint m_indicatorPosition{500, 1000};
     QVariantList m_microphones;
     QString m_microphoneError;

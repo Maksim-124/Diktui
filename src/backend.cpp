@@ -35,24 +35,31 @@ constexpr qint64 kMinimumBytes = kSampleRate * kBytesPerSample / 5; // 0.2 s
 Backend::Backend(Theme &theme, QObject *parent)
     : QObject(parent), m_theme(theme) {
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    m_modelPath = dataDir + "/models/gigaam-v4-e2e-rnnt-Q8_0.gguf";
     m_configPath = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/config.json";
+    m_modelPath = dataDir + "/models/" + m_engine.modelFileName;
 
     m_firstRun = !QFileInfo::exists(QFileInfo(m_configPath).dir().filePath("setup-complete"));
     QFile config(m_configPath);
     if (config.open(QIODevice::ReadOnly)) {
         const auto object = QJsonDocument::fromJson(config.readAll()).object();
+        m_engine = EngineCatalog::byId(object.value("engine").toString(m_engine.id));
+        const QString defaultModelPath = dataDir + "/models/" + m_engine.modelFileName;
         const auto pos = object.value("indicatorPosition").toObject();
         m_indicatorPosition = QPoint(qBound(0, pos.value("x").toInt(500), 1000),
                                      qBound(0, pos.value("y").toInt(1000), 1000));
-        m_modelPath = object.value("modelPath").toString(m_modelPath);
+        m_modelPath = object.value("modelPath").toString(defaultModelPath);
         m_language = object.value("language").toString(m_language);
-        m_asrBackend = object.value("asrBackend").toString(m_asrBackend);
+        const QString mode = object.value("computeMode").toString();
+        if (mode == "cpu" || mode == "gpu")
+            m_computeMode = mode;
+        else if (object.value("asrBackend").toString() == "cpu")
+            m_computeMode = "cpu";
         m_asrDevice = object.value("asrDevice").toInt(m_asrDevice);
         m_inputDevice = object.value("inputDevice").toString();
         m_pasteMode = object.value("pasteMode").toString(m_pasteMode);
         m_autoPaste = object.value("autoPaste").toBool(m_autoPaste);
     }
+    m_asrBackend = m_computeMode == "cpu" ? "cpu" : "vulkan";
 
     m_modelReady = QFileInfo(m_modelPath).size() > 50 * 1024 * 1024;
     m_limit.setSingleShot(true);
@@ -111,7 +118,7 @@ void Backend::downloadModel() {
     if (m_progress >= 0 || m_modelReady)
         return;
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/models";
-    if (m_modelPath != dir + "/gigaam-v4-e2e-rnnt-Q8_0.gguf" || !QDir().mkpath(dir)) {
+    if (m_modelPath != dir + "/" + m_engine.modelFileName || !QDir().mkpath(dir)) {
         m_downloadError = "Проверьте папку модели и путь в config.json.";
         emit downloadChanged();
         return;
@@ -129,18 +136,18 @@ void Backend::downloadModel() {
     emit downloadChanged();
     auto *network = new QNetworkAccessManager(this);
     network->setTransferTimeout(60000);
-    QNetworkRequest request(QUrl("https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/main/gigaam-v4-e2e-rnnt-Q8_0.gguf"));
+    QNetworkRequest request(QUrl(m_engine.modelUrl));
     auto *reply = network->get(request);
     auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
     connect(reply, &QNetworkReply::readyRead, this, [this, file, reply, hash] {
         const auto data = reply->readAll();
-        if (file->pos() + data.size() > 255076352 || file->write(data) != data.size()) {
+        if (file->pos() + data.size() > m_engine.modelBytes || file->write(data) != data.size()) {
             m_downloadError = "Не удалось записать модель. Проверьте свободное место и повторите загрузку.";
             reply->abort();
             return;
         }
         hash->addData(data);
-        int percent = int(file->pos() * 100 / 255076352);
+        int percent = int(file->pos() * 100 / m_engine.modelBytes);
         if (percent != m_progress) {
             m_progress = percent;
             emit downloadChanged();
@@ -150,7 +157,7 @@ void Backend::downloadModel() {
         if (m_downloadError.isEmpty()) {
             if (reply->error() != QNetworkReply::NoError)
                 m_downloadError = "Ошибка загрузки. " + reply->errorString();
-            else if (hash->result().toHex() != "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29")
+            else if (hash->result().toHex() != m_engine.modelSha256)
                 m_downloadError = "Файл не прошёл проверку. Повторите загрузку.";
             else if (!file->commit())
                 m_downloadError = file->errorString();
@@ -220,13 +227,18 @@ void Backend::resetEngine() {
     }
 
     cleanupFiles();
-    m_asrBackend = "auto";
     m_asrDevice = -1;
+    if (m_computeMode == "cpu") {
+        m_asrBackend = "cpu";
+        m_computeSummary = "CPU · Процессор";
+    } else {
+        m_asrBackend = "vulkan";
+        m_computeSummary = "Проверяю…";
+    }
     m_errorText.clear();
     m_lastErrorDetails.clear();
     emit errorTextChanged();
     setState(State::Idle, "Движок сброшен");
-    m_computeSummary = "Проверяю…";
     emit computeSummaryChanged();
     refreshDevices();
 }
@@ -262,7 +274,7 @@ void Backend::refreshDevices() {
         process->deleteLater();
     });
 
-    process->start(binary, {"--list-devices"});
+    process->start(binary, m_engine.listDevicesArguments());
     QTimer::singleShot(5000, process, [process] {
         if (process->state() != QProcess::NotRunning)
             process->kill();
@@ -320,64 +332,93 @@ void Backend::applyDevices(const QString &output) {
     m_deviceInfo = infoLines.join('\n');
 
     QString selectedName;
-    QString selectedKind;
-    QString preferredVulkan;
-    QString preferredNvidia;
+    QString preferredVulkanName;
+    QString preferredNvidiaName;
     int preferredVulkanIndex = -1;
+    int preferredNvidiaIndex = -1;
     bool hasVulkan = false;
+    bool selectedIsVulkan = false;
     for (const Device &device : devices) {
         if (device.kind == "vulkan") {
             hasVulkan = true;
-            if (preferredVulkan.isEmpty()) {
-                preferredVulkan = device.name;
+            if (preferredVulkanIndex < 0) {
+                preferredVulkanName = device.name;
                 preferredVulkanIndex = device.index;
             }
             const QString name = device.name.toLower();
-            if (preferredNvidia.isEmpty()
+            if (preferredNvidiaIndex < 0
                 && (name.contains("nvidia") || name.contains("geforce") || name.contains("rtx")
                     || name.contains("gtx"))) {
-                preferredNvidia = device.name;
+                preferredNvidiaName = device.name;
+                preferredNvidiaIndex = device.index;
             }
         }
-        if (device.index == m_asrDevice) {
+        if (device.index == m_asrDevice && device.kind == "vulkan") {
             selectedName = device.name;
-            selectedKind = device.kind;
+            selectedIsVulkan = true;
         }
     }
 
-    const bool requestedVulkan = m_asrBackend == "vulkan";
-    const bool selectedIsVulkan = selectedKind == "vulkan";
-    if (requestedVulkan && m_asrDevice >= 0 && !selectedIsVulkan) {
-        // После обновления драйвера NVIDIA может исчезнуть, и старый индекс
-        // начинает указывать на CPU. Берём другой Vulkan-девайс, если он есть;
-        // иначе до перезапуска приложения считаем на CPU.
-        if (preferredVulkanIndex >= 0) {
-            m_asrDevice = preferredVulkanIndex;
-            m_computeSummary = "Vulkan · " + preferredVulkan;
-        } else {
-            m_asrBackend = "cpu";
-            m_asrDevice = -1;
-            m_computeSummary = "CPU · запасной (GPU недоступен)";
-        }
-    } else if (m_asrBackend == "cpu") {
-        m_computeSummary = "CPU · запасной";
-    } else if (m_asrBackend == "auto") {
-        m_computeSummary = preferredNvidia.isEmpty()
-            ? (preferredVulkan.isEmpty() ? "Авто · CPU" : "Авто · " + preferredVulkan)
-            : "Авто · " + preferredNvidia;
-    } else if (requestedVulkan) {
-        m_computeSummary = selectedIsVulkan ? "Vulkan · " + selectedName : "Vulkan · авто";
-    } else {
-        m_computeSummary = m_asrBackend + (selectedName.isEmpty() ? "" : " · " + selectedName);
-    }
-
-    if (!hasVulkan && m_asrBackend == "vulkan") {
+    if (m_computeMode == "cpu") {
         m_asrBackend = "cpu";
         m_asrDevice = -1;
-        m_computeSummary = "CPU · запасной (Vulkan не найден)";
+        m_computeSummary = "CPU · Процессор";
+    } else if (!hasVulkan) {
+        // Пользователь выбрал GPU, но Vulkan сейчас недоступен: работаем на CPU,
+        // сохраняя выбор, чтобы после появления устройства вернуться на GPU.
+        m_asrBackend = "cpu";
+        m_asrDevice = -1;
+        m_computeSummary = "CPU · GPU недоступен";
+    } else {
+        m_asrBackend = "vulkan";
+        if (!selectedIsVulkan) {
+            // После обновления драйвера старый индекс может указывать на CPU
+            // или отсутствовать. Предпочитаем дискретную карту, иначе первый Vulkan.
+            if (preferredNvidiaIndex >= 0) {
+                m_asrDevice = preferredNvidiaIndex;
+                selectedName = preferredNvidiaName;
+            } else {
+                m_asrDevice = preferredVulkanIndex;
+                selectedName = preferredVulkanName;
+            }
+        }
+        m_computeSummary = "Vulkan · " + selectedName;
     }
 
     emit computeSummaryChanged();
+}
+
+bool Backend::setComputeMode(const QString &mode) {
+    if (m_state == State::Recording || m_state == State::Transcribing)
+        return false;
+    QString value = mode.trimmed().toLower();
+    if (value == "gpu" || value == "vulkan")
+        value = "gpu";
+    else if (value == "cpu")
+        value = "cpu";
+    else
+        return false;
+
+    if (value == m_computeMode) {
+        refreshDevices();
+        return true;
+    }
+    if (!writeConfigValue("computeMode", value))
+        return false;
+    m_computeMode = value;
+    if (m_computeMode == "cpu") {
+        m_asrBackend = "cpu";
+        m_asrDevice = -1;
+        m_computeSummary = "CPU · Процессор";
+    } else {
+        m_asrBackend = "vulkan";
+        m_asrDevice = -1;
+        m_computeSummary = "Проверяю…";
+    }
+    emit computeModeChanged();
+    emit computeSummaryChanged();
+    refreshDevices();
+    return true;
 }
 
 void Backend::refreshMicrophones() {
@@ -679,18 +720,13 @@ void Backend::finishRecording() {
 void Backend::transcribe(const QString &wavPath, bool allowCpuFallback) {
     const QString binary = transcribeBinary();
     if (binary.isEmpty()) {
-        setError("Не найден движок распознавания (diktui-transcribe).");
+        setError("Не найден движок распознавания (" + m_engine.binaryName + ").");
         return;
     }
 
     QFile::remove(m_outPath);
-    QStringList arguments{"-m", m_modelPath, "-l", m_language, "-q", "--timestamps", "none",
-                          "-o", m_outPath};
-    if (!m_asrBackend.isEmpty() && m_asrBackend != "auto")
-        arguments << "--backend" << m_asrBackend;
-    if (m_asrDevice >= 0)
-        arguments << "--device" << QString::number(m_asrDevice);
-    arguments << wavPath;
+    const QStringList arguments = m_engine.transcribeArguments(wavPath, m_modelPath, m_language, m_outPath,
+                                                               m_asrBackend, m_asrDevice);
 
     m_transcriber = new QProcess(this);
     m_transcriber->setProcessChannelMode(QProcess::SeparateChannels);
@@ -880,15 +916,16 @@ QString Backend::transcribeBinary() const {
     if (!override.isEmpty())
         return QString::fromLocal8Bit(override);
 
-    const QString sibling = QCoreApplication::applicationDirPath() + "/diktui-transcribe";
+    const QString sibling = QCoreApplication::applicationDirPath() + "/" + m_engine.binaryName;
     if (QFileInfo(sibling).isExecutable())
         return sibling;
-    const QString development = QDir(QCoreApplication::applicationDirPath()).filePath("asr/bin/transcribe-cli");
+    const QString development = QDir(QCoreApplication::applicationDirPath()).filePath(m_engine.developmentBinary);
     if (QFileInfo::exists(development))
         return development;
 
-    const QString installed = QStandardPaths::findExecutable("diktui-transcribe");
-    return installed.isEmpty() ? QStandardPaths::findExecutable("transcribe-cli") : installed;
+    const QString installed = QStandardPaths::findExecutable(m_engine.binaryName);
+    return installed.isEmpty() ? QStandardPaths::findExecutable(QFileInfo(m_engine.developmentBinary).fileName())
+                               : installed;
 }
 
 QString Backend::glowBinary() const {
@@ -1068,7 +1105,7 @@ void Backend::transcribeFile(const QString &path) {
         return;
     }
     if (!m_modelReady) {
-        setError("Модель GigaAM v4 не найдена:\n" + m_modelPath);
+        setError("Модель " + m_engine.label() + " не найдена:\n" + m_modelPath);
         return;
     }
 
@@ -1116,7 +1153,11 @@ QJsonObject Backend::handleCommand(const QString &command) {
                        {"text", lastText()},
                        {"error", errorText()},
                        {"backend", m_asrBackend},
+                       {"computeMode", m_computeMode},
                        {"device", m_asrDevice},
                        {"compute", m_computeSummary},
+                       {"engine", m_engine.id},
+                       {"engineLabel", m_engine.label()},
+                       {"engineVersion", m_engine.runtimeVersion},
                        {"devices", m_deviceInfo}};
 }

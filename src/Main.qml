@@ -323,11 +323,11 @@ ApplicationWindow {
     component ModelDownload: Card {
         visible: !backend.modelReady
         title: "ПЕРВЫЙ ЗАПУСК"
-        Body { text: "Скачайте модель GigaAM v4. После этого вы сможете диктовать без интернета."; font.pixelSize: root.base + 4 }
+        Body { text: "Скачайте модель " + backend.engineLabel + ". После этого вы сможете диктовать без интернета."; font.pixelSize: root.base + 4 }
         ProgressBar { Layout.fillWidth: true; visible: backend.downloadProgress >= 0; value: backend.downloadProgress / 100 }
         Body { visible: !!backend.downloadError; color: root.errorColor; text: backend.downloadError }
         ActionButton {
-            text: backend.downloadProgress >= 0 ? "Загрузка · " + backend.downloadProgress + " %" : "Скачать модель · 243 МиБ"
+            text: backend.downloadProgress >= 0 ? "Загрузка · " + backend.downloadProgress + " %" : "Скачать модель · " + backend.modelSizeLabel
             symbol: "download"
             highlighted: true
             enabled: backend.downloadProgress < 0
@@ -403,7 +403,8 @@ ApplicationWindow {
                 ColumnLayout {
                     Layout.margins: 12
                     spacing: 6
-                    Label { text: "GigaAM v4"; color: root.foreground; font.pixelSize: root.base + 1; font.bold: true }
+                    Label { text: backend.engineLabel; color: root.foreground; font.pixelSize: root.base + 1; font.bold: true }
+                    Caption { text: "Движок " + backend.engineVersion }
                     Caption {
                         text: !backend.modelReady ? "Не загружена"
                             : backend.computeSummary.startsWith("CPU") ? "Процессор"
@@ -614,8 +615,8 @@ ApplicationWindow {
                             Symbol { icon: "wave"; ink: root.accent }
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                Body { text: "GigaAM v4"; font.bold: true }
-                                Caption { text: backend.modelReady ? "Модель готова к работе" : "Русская речь · 243 МиБ · работает без сети после загрузки" }
+                                Body { text: backend.engineLabel; font.bold: true }
+                                Caption { text: backend.modelReady ? "Модель готова к работе" : backend.engineLanguageLabel + " · " + backend.modelSizeLabel + " · работает без сети после загрузки" }
                             }
                             ActionButton {
                                 visible: !backend.modelReady
@@ -923,18 +924,42 @@ ApplicationWindow {
                         Card {
                             visible: backend.modelReady
                             title: "РАСПОЗНАВАНИЕ РЕЧИ"
-                            Body { text: "GigaAM v4 · русский язык · 243 МиБ"; font.bold: true }
+                            Body { text: backend.engineLabel + " · " + backend.engineLanguageLabel + " · " + backend.modelSizeLabel; font.bold: true }
+                            Caption { text: "Движок: " + backend.engineRuntime + " " + backend.engineVersion }
                             Caption { text: backend.modelPath; wrapMode: Text.WrapAnywhere }
                         }
                         Card {
                             title: "ВЫЧИСЛЕНИЯ"
+                            Caption { text: "Где выполнять распознавание речи" }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                ActionButton {
+                                    text: "Видеокарта (GPU)"
+                                    highlighted: backend.computeMode === "gpu"
+                                    enabled: !root.recording && !root.busy
+                                    onClicked: backend.setComputeMode("gpu")
+                                }
+                                ActionButton {
+                                    text: "Процессор (CPU)"
+                                    highlighted: backend.computeMode === "cpu"
+                                    enabled: !root.recording && !root.busy
+                                    onClicked: backend.setComputeMode("cpu")
+                                }
+                            }
                             Body { text: backend.computeSummary; font.bold: true }
                             Caption { visible: !!backend.deviceInfo; text: backend.deviceInfo; wrapMode: Text.WrapAnywhere }
                             RowLayout {
                                 ActionButton { text: "Проверить устройства"; onClicked: backend.refreshDevices() }
                                 ActionButton { text: "Сбросить движок"; enabled: !root.recording; onClicked: backend.resetEngine() }
                             }
-                            Caption { text: "Если видеокарта недоступна, Диктуй использует процессор." }
+                            Caption {
+                                text: backend.computeMode === "gpu" && backend.computeSummary.startsWith("CPU")
+                                    ? "Видеокарта сейчас недоступна — распознавание идёт на процессоре."
+                                    : backend.computeMode === "gpu"
+                                    ? "Вычисления идут на видеокарте через Vulkan. При недоступности GPU Диктуй перейдёт на процессор."
+                                    : "Вычисления идут на процессоре. Видеокарта не используется."
+                            }
                         }
                     }
                     ColumnLayout {
