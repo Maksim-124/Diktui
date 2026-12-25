@@ -58,6 +58,22 @@ Backend::Backend(Theme &theme, QObject *parent)
         m_inputDevice = object.value("inputDevice").toString();
         m_pasteMode = object.value("pasteMode").toString(m_pasteMode);
         m_autoPaste = object.value("autoPaste").toBool(m_autoPaste);
+        const auto readSpeeds = [](const QJsonValue &value) {
+            QList<double> speeds;
+            const auto array = value.toArray();
+            for (const QJsonValue &entry : array) {
+                const double speed = entry.toDouble();
+                if (!entry.isDouble() || !std::isfinite(speed) || speed <= 0)
+                    continue;
+                speeds.append(speed);
+                if (speeds.size() >= 3)
+                    break;
+            }
+            return speeds;
+        };
+        const auto history = object.value("speedHistory").toObject();
+        m_gpuSpeeds = readSpeeds(history.value("gpu"));
+        m_cpuSpeeds = readSpeeds(history.value("cpu"));
     }
     m_asrBackend = m_computeMode == "cpu" ? "cpu" : "vulkan";
 
@@ -434,6 +450,7 @@ void Backend::refreshMicrophones() {
     }
 
     m_microphonesRefreshing = true;
+    emit microphonesRefreshingChanged();
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::MergedChannels);
     auto environment = QProcessEnvironment::systemEnvironment();
@@ -443,6 +460,7 @@ void Backend::refreshMicrophones() {
     connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [this, process](int code, QProcess::ExitStatus status) {
                 m_microphonesRefreshing = false;
+                emit microphonesRefreshingChanged();
                 const QString output = QString::fromUtf8(process->readAll());
                 process->deleteLater();
                 if (code != 0 || status != QProcess::NormalExit) {
@@ -457,6 +475,7 @@ void Backend::refreshMicrophones() {
         if (error != QProcess::FailedToStart)
             return;
         m_microphonesRefreshing = false;
+        emit microphonesRefreshingChanged();
         m_microphoneError = "Не удалось запустить pactl.";
         m_microphones = QVariantList{QVariantMap{{"name", ""}, {"description", "Системный микрофон"}}};
         process->deleteLater();
@@ -518,6 +537,47 @@ void Backend::applyMicrophones(const QString &output) {
     m_microphones = list;
     m_microphoneError.clear();
     emit microphonesChanged();
+}
+
+QStringList Backend::gpuSpeeds() const {
+    return formatSpeeds(m_gpuSpeeds);
+}
+
+QStringList Backend::cpuSpeeds() const {
+    return formatSpeeds(m_cpuSpeeds);
+}
+
+QStringList Backend::formatSpeeds(const QList<double> &speeds) const {
+    QStringList result;
+    result.reserve(speeds.size());
+    for (double speed : speeds)
+        result.append(QString::number(speed, 'f', 1) + "×");
+    return result;
+}
+
+void Backend::recordSpeed(const QString &mode, double speed) {
+    if (!std::isfinite(speed) || speed <= 0)
+        return;
+    QList<double> *speeds = nullptr;
+    if (mode == "cpu")
+        speeds = &m_cpuSpeeds;
+    else if (mode == "gpu")
+        speeds = &m_gpuSpeeds;
+    else
+        return;
+
+    speeds->prepend(speed);
+    if (speeds->size() > 3)
+        *speeds = speeds->mid(0, 3);
+
+    QJsonArray gpu;
+    for (double value : m_gpuSpeeds)
+        gpu.append(value);
+    QJsonArray cpu;
+    for (double value : m_cpuSpeeds)
+        cpu.append(value);
+    writeConfigValue("speedHistory", QJsonObject{{"gpu", gpu}, {"cpu", cpu}});
+    emit speedHistoryChanged();
 }
 
 bool Backend::writeConfigValue(const QString &key, const QJsonValue &value) {
@@ -595,6 +655,7 @@ void Backend::toggle() {
 }
 
 void Backend::beginRecording() {
+    m_audioDurationMs = 0;
     const QString parec = QStandardPaths::findExecutable("parec");
     if (parec.isEmpty()) {
         setError("Не найден parec. Нужен pipewire-pulse.");
@@ -714,6 +775,7 @@ void Backend::finishRecording() {
     }
 
     setState(State::Transcribing, "Распознавание…");
+    m_audioDurationMs = qRound64(1000.0 * bytes / (kSampleRate * kBytesPerSample));
     transcribe(m_wavPath);
 }
 
@@ -772,6 +834,12 @@ void Backend::transcribe(const QString &wavPath, bool allowCpuFallback) {
                 }
 
                 m_lastErrorDetails.clear();
+                if (m_audioDurationMs > 0) {
+                    const qint64 elapsedMs = qMax<qint64>(1, m_transcribeClock.elapsed());
+                    const double speed = double(m_audioDurationMs) / double(elapsedMs);
+                    recordSpeed(m_asrBackend == "cpu" ? "cpu" : "gpu", speed);
+                    m_audioDurationMs = 0;
+                }
                 cleanupFiles();
                 m_lastText = text;
                 emit lastTextChanged();
@@ -786,6 +854,7 @@ void Backend::transcribe(const QString &wavPath, bool allowCpuFallback) {
             setError("Не удалось запустить распознавание: " + m_transcriber->errorString());
     });
 
+    m_transcribeClock.start();
     m_transcriber->start(binary, arguments);
     if (!m_transcriber->waitForStarted(2000)) {
         const QString error = m_transcriber->errorString();
@@ -1098,6 +1167,7 @@ void Backend::copyLast() {
 
 void Backend::transcribeFile(const QString &path) {
     m_lastErrorDetails.clear();
+    m_audioDurationMs = 0;
     if (m_state == State::Recording || m_state == State::Transcribing)
         return;
     if (!QFileInfo::exists(path)) {

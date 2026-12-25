@@ -2,6 +2,7 @@
 
 #include "engine.h"
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
@@ -16,6 +17,7 @@ class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QPoint indicatorPosition READ indicatorPosition NOTIFY indicatorPositionChanged)
     Q_PROPERTY(QVariantList microphones READ microphones NOTIFY microphonesChanged)
+    Q_PROPERTY(bool microphonesRefreshing READ microphonesRefreshing NOTIFY microphonesRefreshingChanged)
     Q_PROPERTY(QString microphoneError READ microphoneError NOTIFY microphonesChanged)
     Q_PROPERTY(QString inputDevice READ inputDevice NOTIFY inputDeviceChanged)
     Q_PROPERTY(QStringList preferences READ preferences NOTIFY preferencesChanged)
@@ -42,6 +44,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString computeSummary READ computeSummary NOTIFY computeSummaryChanged)
     Q_PROPERTY(QString deviceInfo READ deviceInfo NOTIFY computeSummaryChanged)
     Q_PROPERTY(QString errorDetails READ errorDetails NOTIFY errorTextChanged)
+    Q_PROPERTY(QStringList gpuSpeeds READ gpuSpeeds NOTIFY speedHistoryChanged)
+    Q_PROPERTY(QStringList cpuSpeeds READ cpuSpeeds NOTIFY speedHistoryChanged)
 
 public:
     explicit Backend(Theme &theme, QObject *parent = nullptr);
@@ -79,7 +83,10 @@ public:
     QString computeSummary() const { return m_computeSummary; }
     QString deviceInfo() const { return m_deviceInfo; }
     QString errorDetails() const { return m_lastErrorDetails; }
+    QStringList gpuSpeeds() const;
+    QStringList cpuSpeeds() const;
     QVariantList microphones() const { return m_microphones; }
+    bool microphonesRefreshing() const { return m_microphonesRefreshing; }
     QString microphoneError() const { return m_microphoneError; }
     QString inputDevice() const { return m_inputDevice; }
 
@@ -100,6 +107,7 @@ public:
 signals:
     void indicatorPositionChanged();
     void microphonesChanged();
+    void microphonesRefreshingChanged();
     void inputDeviceChanged();
     void preferencesChanged();
     void stateChanged();
@@ -111,6 +119,7 @@ signals:
     void downloadChanged();
     void settingsVisibleChanged();
     void computeSummaryChanged();
+    void speedHistoryChanged();
 
 private:
     enum class State { Idle, Recording, Transcribing, Error };
@@ -134,6 +143,8 @@ private:
     void cleanupFiles();
     bool writeWav(const QString &pcmPath, const QString &wavPath, qint64 dataBytes) const;
     bool writeConfigValue(const QString &key, const QJsonValue &value);
+    void recordSpeed(const QString &mode, double speed);
+    QStringList formatSpeeds(const QList<double> &speeds) const;
 
     bool m_firstRun = true;
     QStringList m_preferences;
@@ -149,6 +160,10 @@ private:
     QString m_deviceInfo;
     QString m_modelPath;
     QString m_configPath;
+    QList<double> m_gpuSpeeds;
+    QList<double> m_cpuSpeeds;
+    QElapsedTimer m_transcribeClock;
+    qint64 m_audioDurationMs = 0;
     AsrEngineProfile m_engine = EngineCatalog::gigaamV4();
     QPoint m_indicatorPosition{500, 1000};
     QVariantList m_microphones;

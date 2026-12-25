@@ -124,6 +124,7 @@ ApplicationWindow {
                         download: "M12 2v13 M6 9l6 6 6-6 M3 16v5h18v-5",
                         stop: "M5 5h14v14H5z",
                         arrow: "M5 12h14 M13 6l6 6-6 6",
+                        refresh: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5",
                         wave: "M2 10v4 M6 6v12 M10 2v20 M14 7v10 M18 4v16 M22 10v4"
                     })[glyph.icon] || ""
                 }
@@ -187,6 +188,41 @@ ApplicationWindow {
                     color: action.highlighted ? theme.accentForeground : root.foreground
                     font.pixelSize: action.font.pixelSize
                     font.bold: action.highlighted
+                }
+            }
+        }
+    }
+    component RefreshButton: Button {
+        id: refreshButton
+        implicitWidth: 38
+        implicitHeight: 38
+        topInset: 0; bottomInset: 0
+        padding: 0
+        opacity: enabled ? 1 : 0.45
+        Accessible.name: "Обновить список микрофонов"
+        ToolTip.visible: refreshButton.hovered
+        ToolTip.text: "Обновить список микрофонов"
+        background: Rectangle {
+            radius: root.corner
+            color: refreshButton.hovered ? root.mix(root.foreground, 0.1) : root.surface
+            opacity: refreshButton.down ? 0.72 : 1
+            border.color: refreshButton.visualFocus ? root.foreground : root.line
+        }
+        contentItem: Item {
+            Symbol {
+                id: refreshGlyph
+                anchors.centerIn: parent
+                width: 18
+                height: 18
+                icon: "refresh"
+                ink: root.foreground
+                RotationAnimator on rotation {
+                    from: 0
+                    to: 360
+                    duration: 850
+                    loops: Animation.Infinite
+                    running: backend.microphonesRefreshing
+                    onStopped: refreshGlyph.rotation = 0
                 }
             }
         }
@@ -486,8 +522,7 @@ ApplicationWindow {
                                         color: root.errorColor
                                     }
                                 }
-                                ActionButton {
-                                    text: "Обновить список"
+                                RefreshButton {
                                     enabled: !root.recording && !root.busy
                                     onClicked: backend.refreshMicrophones()
                                 }
@@ -939,6 +974,51 @@ ApplicationWindow {
                                     : backend.computeMode === "gpu"
                                     ? "Вычисления идут на видеокарте через Vulkan. При недоступности GPU Диктуй перейдёт на процессор."
                                     : "Вычисления идут на процессоре. Видеокарта не используется."
+                            }
+                            Divider { visible: backend.gpuSpeeds.length > 0 || backend.cpuSpeeds.length > 0 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: backend.gpuSpeeds.length > 0 || backend.cpuSpeeds.length > 0
+                                spacing: 10
+                                Caption { Layout.fillWidth: false; text: "Видеокарта (GPU)" }
+                                Item { Layout.fillWidth: true }
+                                Body {
+                                    Layout.fillWidth: false
+                                    visible: backend.gpuSpeeds.length > 0
+                                    text: backend.gpuSpeeds.join(" · ")
+                                    font.bold: true
+                                }
+                                Caption {
+                                    Layout.fillWidth: false
+                                    visible: backend.gpuSpeeds.length === 0
+                                    text: "Пока нет замеров"
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: backend.gpuSpeeds.length > 0 || backend.cpuSpeeds.length > 0
+                                spacing: 10
+                                Caption { Layout.fillWidth: false; text: "Процессор (CPU)" }
+                                Item { Layout.fillWidth: true }
+                                Body {
+                                    Layout.fillWidth: false
+                                    visible: backend.cpuSpeeds.length > 0
+                                    text: backend.cpuSpeeds.join(" · ")
+                                    font.bold: true
+                                }
+                                Caption {
+                                    Layout.fillWidth: false
+                                    visible: backend.cpuSpeeds.length === 0
+                                    text: "Пока нет замеров"
+                                }
+                            }
+                            Caption {
+                                visible: backend.gpuSpeeds.length > 0 || backend.cpuSpeeds.length > 0
+                                text: "Скорость — во сколько раз быстрее реального времени. Показаны последние 3 замера для каждого режима."
+                            }
+                            Caption {
+                                visible: backend.gpuSpeeds.length === 0 && backend.cpuSpeeds.length === 0
+                                text: "Скорость распознавания появится после первых записей на видеокарте и процессоре."
                             }
                         }
                     }

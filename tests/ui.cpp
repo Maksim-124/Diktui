@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     if (!qEnvironmentVariableIsSet("DIKTUI_ISOLATED_TEST")) return 1;
     app.setApplicationName("diktui-testing");
     QQuickStyle::setStyle("Material");
-    app.setApplicationVersion("0.2.6");
+    app.setApplicationVersion("0.2.7");
     app.setApplicationDisplayName("Диктуй · Бета");
     QTemporaryDir directory;
     assert(directory.isValid());
@@ -62,6 +62,8 @@ int main(int argc, char **argv) {
         backend.preview();
         for (int i = 0; i < 200 && backend.state() == "transcribing"; ++i) QTest::qWait(100);
         assert(backend.state() == "idle" && backend.lastText().contains("глаголы"));
+        assert(!backend.cpuSpeeds().isEmpty());
+        for (const auto &speed : backend.cpuSpeeds()) assert(speed.endsWith("×"));
         shot("preview");
     } else {
         shot("welcome");
@@ -140,11 +142,13 @@ int main(int argc, char **argv) {
     click("Готово");
     waitSettings();
     assert(window->property("page") == "general");
+    assert(!backend.microphonesRefreshing());
     for (int i = 0; i < 100 && backend.microphones().size() < 3; ++i) QTest::qWait(50);
     assert(backend.microphones().size() == 3);
+    assert(!backend.microphonesRefreshing());
     assert(backend.microphoneError().isEmpty());
     assert(backend.inputDevice().isEmpty());
-    assert(hasVisibleText("Версия 0.2.6") && hasVisibleText("БЕТА"));
+    assert(hasVisibleText("Версия 0.2.7") && hasVisibleText("БЕТА"));
     assert(backend.engineLabel() == "GigaAM v4" && backend.engineVersion() == "0.6.0");
     assert(backend.modelLabel() == "GigaAM v4 E2E-RNN-T");
     assert(!hasText("Движок 0.6.0"));
@@ -203,6 +207,7 @@ int main(int argc, char **argv) {
     assert(next.indicatorPosition() == backend.indicatorPosition());
     assert(next.inputDevice() == "bluez_input.headset");
     assert(next.computeMode() == "cpu");
+    if (qEnvironmentVariableIsSet("TEST_MODEL")) assert(!next.cpuSpeeds().isEmpty());
     assert(!next.firstRun());
     window->setProperty("page", "keys");
     shot("configured");
