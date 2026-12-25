@@ -165,4 +165,4 @@ echo "Диктуй настроен."
 echo "  приложение: $diktui_bin"
 echo "  ярлык:      $DATA_DIR/applications/diktui.desktop"
 
-echo "Откройте Диктуй → Omarchy, чтобы настроить диктовку."
+echo "Откройте Диктуй → Система, чтобы настроить диктовку."

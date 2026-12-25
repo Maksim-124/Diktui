@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     if (!qEnvironmentVariableIsSet("DIKTUI_ISOLATED_TEST")) return 1;
     app.setApplicationName("diktui-testing");
     QQuickStyle::setStyle("Material");
-    app.setApplicationVersion("0.2.5");
+    app.setApplicationVersion("0.2.6");
     app.setApplicationDisplayName("Диктуй · Бета");
     QTemporaryDir directory;
     assert(directory.isValid());
@@ -91,6 +91,16 @@ int main(int argc, char **argv) {
         }
         return false;
     };
+    auto hasVisibleText = [&](const QString &value) {
+        QList<QQuickItem *> pending{window->contentItem()};
+        while (!pending.isEmpty()) {
+            auto *item = pending.takeFirst();
+            pending.append(item->childItems());
+            if (item->isVisible() && item->property("text") == value)
+                return true;
+        }
+        return false;
+    };
     auto waitSettings = [&] {
         for (int i = 0; i < 100 && !backend.pending().isEmpty(); ++i) QTest::qWait(50);
         if (!backend.setupError().isEmpty()) qFatal("%s", qPrintable(backend.setupError()));
@@ -134,9 +144,10 @@ int main(int argc, char **argv) {
     assert(backend.microphones().size() == 3);
     assert(backend.microphoneError().isEmpty());
     assert(backend.inputDevice().isEmpty());
-    assert(hasText("Версия 0.2.5") && hasText("БЕТА"));
+    assert(hasVisibleText("Версия 0.2.6") && hasVisibleText("БЕТА"));
     assert(backend.engineLabel() == "GigaAM v4" && backend.engineVersion() == "0.6.0");
-    assert(hasText("Движок 0.6.0"));
+    assert(backend.modelLabel() == "GigaAM v4 E2E-RNN-T");
+    assert(!hasText("Движок 0.6.0"));
     assert(backend.computeMode() == "gpu");
     shot("microphone");
     click("Встроенный микрофон");
@@ -146,9 +157,16 @@ int main(int argc, char **argv) {
     shot("microphone-selected");
     window->setProperty("page", "about");
     QTest::qWait(200);
-    assert(hasText("Речь распознаётся локально. После загрузки модели интернет для диктовки не нужен."));
-    assert(hasText("Bluetooth-микрофон · 16 кГц · моно"));
+    assert(hasVisibleText("Речь распознаётся локально. После загрузки модели интернет для диктовки не нужен."));
+    assert(hasVisibleText("Модель: GigaAM v4 E2E-RNN-T"));
+    assert(hasVisibleText("Рантайм: transcribe.cpp 0.6.0"));
+    assert(hasVisibleText("Bluetooth-микрофон · 16 кГц · моно"));
     shot("about");
+    window->setProperty("page", "setup");
+    QTest::qWait(200);
+    assert(hasVisibleText("Автозапуск"));
+    assert(!hasVisibleText("Клавиши диктовки"));
+    assert(!hasVisibleText("GigaAM v4"));
     window->setProperty("page", "model");
     QTest::qWait(200);
     for (int i = 0; i < 100 && backend.computeSummary() == "Проверяю…"; ++i) QTest::qWait(50);

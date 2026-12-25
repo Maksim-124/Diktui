@@ -51,8 +51,8 @@ ApplicationWindow {
         { id: "general", name: "Диктовка", icon: "mic" },
         { id: "keys", name: "Клавиши", icon: "keys" },
         { id: "indicator", name: "Индикатор", icon: "wave" },
-        { id: "setup", name: "Omarchy", icon: "tune" },
-        { id: "model", name: "Модель", icon: "chip" },
+        { id: "setup", name: "Система", icon: "tune" },
+        { id: "model", name: "Распознавание", icon: "chip" },
         { id: "about", name: "О программе", icon: "info" }
     ]
     function mix(color, opacity) {
@@ -403,15 +403,6 @@ ApplicationWindow {
                 ColumnLayout {
                     Layout.margins: 12
                     spacing: 6
-                    Label { text: backend.engineLabel; color: root.foreground; font.pixelSize: root.base + 1; font.bold: true }
-                    Caption { text: "Движок " + backend.engineVersion }
-                    Caption {
-                        text: !backend.modelReady ? "Не загружена"
-                            : backend.computeSummary.startsWith("CPU") ? "Процессор"
-                            : backend.computeSummary.startsWith("Vulkan") ? "Видеокарта · Vulkan" : backend.computeSummary
-                        elide: Text.ElideRight
-                        maximumLineCount: 2
-                    }
                     Caption { text: "Версия " + Qt.application.version }
                 }
             }
@@ -590,19 +581,6 @@ ApplicationWindow {
                                 }
                             }
                         }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 14
-                            Symbol { icon: "keys"; ink: root.dim }
-                            Body {
-                                text: shortcuts.error || (shortcuts.connected
-                                    ? [shortcuts.hold ? root.keyLabel(shortcuts.hold) + " · удержание" : "",
-                                       shortcuts.alternate ? root.keyLabel(shortcuts.alternate) + " · удержание" : "",
-                                       shortcuts.toggle ? root.keyLabel(shortcuts.toggle) + " · переключение" : ""].filter(Boolean).join("\n")
-                                    : "Настройте клавиши для диктовки в других приложениях.")
-                            }
-                            ActionButton { text: "Клавиши"; symbol: "arrow"; onClicked: root.page = "keys" }
-                        }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -612,6 +590,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             spacing: 14
                             Layout.bottomMargin: 8
+                            visible: root.onboarding
                             Symbol { icon: "wave"; ink: root.accent }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -629,10 +608,11 @@ ApplicationWindow {
                             Symbol { visible: backend.modelReady; icon: "check"; ink: root.accent }
                         }
                         Body { visible: !!backend.downloadError; text: backend.downloadError; color: root.errorColor }
-                        Divider {}
+                        Divider { visible: root.onboarding }
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 14
+                            visible: root.onboarding
                             Symbol { icon: "keys"; ink: root.dim }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -647,7 +627,7 @@ ApplicationWindow {
                                 onClicked: { root.returnToSetup = true; root.page = "keys" }
                             }
                         }
-                        Caption { text: "OMARCHY"; Layout.topMargin: 14 }
+                        Caption { text: "OMARCHY"; Layout.topMargin: root.onboarding ? 14 : 0 }
                         Divider {}
                         Preference {
                             option: "startup"
@@ -666,12 +646,12 @@ ApplicationWindow {
                             hint: on ? "Alt + пробел запускает Диктуй. Отключите для возврата к прежней диктовке."
                                   : "Заменить текущую диктовку Omarchy для Alt + пробел и правого Alt."
                         }
-                        Divider {}
+                        Divider { visible: root.onboarding || !!backend.setupError }
                         Body { visible: !!backend.setupError; text: backend.setupError; color: root.errorColor }
                         RowLayout {
                             Layout.fillWidth: true
                             visible: root.onboarding
-                            Caption { text: "Вернуться к настройкам можно в разделе Omarchy." }
+                            Caption { text: "Вернуться к настройкам можно в разделе Система." }
                             ActionButton {
                                 text: "Готово"
                                 enabled: !backend.pending
@@ -924,8 +904,8 @@ ApplicationWindow {
                         Card {
                             visible: backend.modelReady
                             title: "РАСПОЗНАВАНИЕ РЕЧИ"
-                            Body { text: backend.engineLabel + " · " + backend.engineLanguageLabel + " · " + backend.modelSizeLabel; font.bold: true }
-                            Caption { text: "Движок: " + backend.engineRuntime + " " + backend.engineVersion }
+                            Body { text: backend.modelLabel + " · " + backend.engineLanguageLabel + " · " + backend.modelSizeLabel; font.bold: true }
+                            Caption { text: "Рантайм: " + backend.engineRuntime + " " + backend.engineVersion }
                             Caption { text: backend.modelPath; wrapMode: Text.WrapAnywhere }
                         }
                         Card {
@@ -969,6 +949,8 @@ ApplicationWindow {
                         Card {
                             title: Qt.application.displayName + "  " + Qt.application.version
                             Body { text: "Речь распознаётся локально. После загрузки модели интернет для диктовки не нужен." }
+                            Caption { text: "Модель: " + backend.modelLabel }
+                            Caption { text: "Рантайм: " + backend.engineRuntime + " " + backend.engineVersion }
                         }
                         Card {
                             title: "МИКРОФОН"

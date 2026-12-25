@@ -56,7 +56,7 @@ QString check(const QString &hold, const QString &toggle, const QString &alterna
             const auto bind = entry.toObject();
             if (bind["description"].toString().startsWith(testing() ? "Diktui testing: " : "Diktui session: ")) continue;
             if (key == "Alt_R" && (bind["key"] == "Alt_R" || bind["key"] == "ISO_Level3_Shift"))
-                return "Правый Alt занят в Hyprland. Для штатной клавиши включите системную диктовку в разделе Omarchy.";
+                return "Правый Alt занят в Hyprland. Для штатной клавиши включите системную диктовку в разделе Система.";
             if (bind["modmask"].toInt() == mask && !key.compare(bind["key"].toString(), Qt::CaseInsensitive))
                 return chord + " уже используется в Hyprland. Выберите другое сочетание.";
         }

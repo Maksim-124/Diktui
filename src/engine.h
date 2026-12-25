@@ -12,6 +12,7 @@ struct AsrEngineProfile {
     QString id;
     QString name;
     QString modelVersion;
+    QString modelDisplayName;
     QString runtimeName;
     QString runtimeVersion;
     QString modelFileName;
@@ -24,6 +25,7 @@ struct AsrEngineProfile {
     QString developmentBinary;
 
     QString label() const { return name + " " + modelVersion; }
+    QString modelLabel() const { return modelDisplayName.isEmpty() ? label() : modelDisplayName; }
 
     QStringList listDevicesArguments() const { return {"--list-devices"}; }
 
@@ -48,6 +50,7 @@ inline AsrEngineProfile gigaamV4() {
     profile.id = "gigaam-v4";
     profile.name = "GigaAM";
     profile.modelVersion = "v4";
+    profile.modelDisplayName = "GigaAM v4 E2E-RNN-T";
     profile.runtimeName = "transcribe.cpp";
     profile.runtimeVersion = "0.6.0";
     profile.modelFileName = "gigaam-v4-e2e-rnnt-Q8_0.gguf";

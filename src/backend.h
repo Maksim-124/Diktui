@@ -30,6 +30,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString modelPath READ modelPath NOTIFY engineChanged)
     Q_PROPERTY(QString engineId READ engineId NOTIFY engineChanged)
     Q_PROPERTY(QString engineLabel READ engineLabel NOTIFY engineChanged)
+    Q_PROPERTY(QString modelLabel READ modelLabel NOTIFY engineChanged)
     Q_PROPERTY(QString engineVersion READ engineVersion NOTIFY engineChanged)
     Q_PROPERTY(QString engineRuntime READ engineRuntime NOTIFY engineChanged)
     Q_PROPERTY(QString modelSizeLabel READ modelSizeLabel NOTIFY engineChanged)
@@ -64,6 +65,7 @@ public:
     QString modelPath() const { return m_modelPath; }
     QString engineId() const { return m_engine.id; }
     QString engineLabel() const { return m_engine.label(); }
+    QString modelLabel() const { return m_engine.modelLabel(); }
     QString engineVersion() const { return m_engine.runtimeVersion; }
     QString engineRuntime() const { return m_engine.runtimeName; }
     QString modelSizeLabel() const { return m_engine.modelSizeLabel; }
