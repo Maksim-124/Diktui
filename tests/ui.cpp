@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     if (!qEnvironmentVariableIsSet("DIKTUI_ISOLATED_TEST")) return 1;
     app.setApplicationName("diktui-testing");
     QQuickStyle::setStyle("Material");
-    app.setApplicationVersion("0.2.8");
+    app.setApplicationVersion("0.2.9");
     app.setApplicationDisplayName("Диктуй · Бета");
     QTemporaryDir directory;
     assert(directory.isValid());
@@ -146,9 +146,18 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 100 && backend.microphones().size() < 3; ++i) QTest::qWait(50);
     assert(backend.microphones().size() == 3);
     assert(!backend.microphonesRefreshing());
+    auto *refreshButton = window->findChild<QQuickItem *>("refreshButton");
+    auto *refreshGlyph = window->findChild<QQuickItem *>("refreshGlyph");
+    assert(refreshButton && refreshGlyph);
+    assert(refreshButton->width() == 38 && refreshButton->height() == 38);
+    assert(refreshGlyph->width() == 18 && refreshGlyph->height() == 18);
+    assert(refreshGlyph->transformOrigin() == QQuickItem::Center);
+    const auto glyphCenter = refreshGlyph->mapToScene(refreshGlyph->boundingRect().center());
+    const auto buttonCenter = refreshButton->mapToScene(refreshButton->boundingRect().center());
+    assert((glyphCenter - buttonCenter).manhattanLength() < 0.5);
     assert(backend.microphoneError().isEmpty());
     assert(backend.inputDevice().isEmpty());
-    assert(hasVisibleText("Версия 0.2.8") && hasVisibleText("БЕТА"));
+    assert(hasVisibleText("Версия 0.2.9") && hasVisibleText("БЕТА"));
     assert(hasVisibleText("Выход"));
     assert(backend.engineLabel() == "GigaAM v4" && backend.engineVersion() == "0.6.0");
     assert(backend.modelLabel() == "GigaAM v4 E2E-RNN-T");

@@ -194,9 +194,11 @@ ApplicationWindow {
     }
     component RefreshButton: Button {
         id: refreshButton
+        objectName: "refreshButton"
         implicitWidth: 38
         implicitHeight: 38
-        topInset: 0; bottomInset: 0
+        topInset: 0; bottomInset: 0; leftInset: 0; rightInset: 0
+        topPadding: 0; bottomPadding: 0; leftPadding: 0; rightPadding: 0
         padding: 0
         opacity: enabled ? 1 : 0.45
         Accessible.name: "Обновить список микрофонов"
@@ -208,21 +210,71 @@ ApplicationWindow {
             opacity: refreshButton.down ? 0.72 : 1
             border.color: refreshButton.visualFocus ? root.foreground : root.line
         }
+        property bool spinning: false
+        function startSpin() {
+            if (refreshButton.spinning)
+                return
+            settle.stop()
+            refreshButton.spinning = true
+            refreshGlyph.rotation = refreshGlyph.rotation % 360
+            spin.from = refreshGlyph.rotation
+            spin.to = refreshGlyph.rotation + 360
+            spin.restart()
+        }
+        function stopSpin() {
+            if (!refreshButton.spinning)
+                return
+            refreshButton.spinning = false
+            spin.stop()
+            const angle = refreshGlyph.rotation
+            const target = Math.round(angle / 180) * 180
+            const distance = Math.abs(target - angle)
+            if (distance < 0.5) {
+                settle.stop()
+                refreshGlyph.rotation = 0
+                return
+            }
+            settle.from = angle
+            settle.to = target
+            settle.duration = Math.max(40, Math.round(distance / (360 / 850)))
+            settle.restart()
+        }
+        Connections {
+            target: backend
+            function onMicrophonesRefreshingChanged() {
+                if (backend.microphonesRefreshing) refreshButton.startSpin()
+                else refreshButton.stopSpin()
+            }
+        }
+        Component.onCompleted: if (backend.microphonesRefreshing) startSpin()
         contentItem: Item {
             Symbol {
                 id: refreshGlyph
+                objectName: "refreshGlyph"
                 anchors.centerIn: parent
                 width: 18
                 height: 18
                 icon: "refresh"
                 ink: root.foreground
-                RotationAnimator on rotation {
-                    from: 0
-                    to: 360
+                transformOrigin: Item.Center
+                NumberAnimation {
+                    id: spin
+                    target: refreshGlyph
+                    property: "rotation"
                     duration: 850
                     loops: Animation.Infinite
-                    running: backend.microphonesRefreshing
-                    onStopped: refreshGlyph.rotation = 0
+                    easing.type: Easing.Linear
+                    running: false
+                }
+                NumberAnimation {
+                    id: settle
+                    target: refreshGlyph
+                    property: "rotation"
+                    easing.type: Easing.InOutSine
+                    onFinished: {
+                        if (!refreshButton.spinning)
+                            refreshGlyph.rotation = refreshGlyph.rotation % 180
+                    }
                 }
             }
         }

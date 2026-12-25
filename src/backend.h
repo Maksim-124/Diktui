@@ -144,6 +144,12 @@ private:
     void cleanupFiles();
     bool writeWav(const QString &pcmPath, const QString &wavPath, qint64 dataBytes) const;
     bool writeConfigValue(const QString &key, const QJsonValue &value);
+    QStringList preferencesArguments(const QString &action, bool enabled) const;
+    bool runPreferencesSync(const QString &action, bool enabled, QString *output = nullptr) const;
+    void restoreWidgetOnce();
+    void startQuitRead();
+    void startQuitWidgetOff();
+    void finishQuit();
     void recordSpeed(const QString &mode, double speed);
     QStringList formatSpeeds(const QList<double> &speeds) const;
 
@@ -183,6 +189,13 @@ private:
     bool m_settingsVisible = false;
     bool m_devicesRefreshing = false;
     bool m_microphonesRefreshing = false;
+    bool m_widgetPaused = false;
+    bool m_quitting = false;
+    int m_widgetRestoreAttempts = 0;
+    QProcess *m_widgetRestore = nullptr;
+    QProcess *m_configureJob = nullptr;
+    QProcess *m_quitJob = nullptr;
+    bool m_quitDone = false;
 
     QProcess *m_recorder = nullptr;
     QProcess *m_transcriber = nullptr;

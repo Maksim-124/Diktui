@@ -31,7 +31,7 @@ Tray::Tray(Backend *backend, Theme *theme, QObject *parent)
 
     connect(m_toggle, &QAction::triggered, m_backend, &Backend::toggle);
     connect(m_settings, &QAction::triggered, m_backend, &Backend::showSettings);
-    connect(quit, &QAction::triggered, qApp, &QApplication::quit);
+    connect(quit, &QAction::triggered, m_backend, &Backend::quit);
     connect(m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger)
             m_backend->showSettings();

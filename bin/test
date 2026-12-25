@@ -24,6 +24,7 @@ cat > "$tmp/omarchy-plugin-disable" <<'STUB'
 #!/bin/bash
 [[ $1 == diktui.testing ]] && rm -f "$HOME/plugin"
 STUB
+printf '#!/bin/sh\nexit 0\n' > "$tmp/omarchy-plugin-validate"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/omarchy-dictation-diktui-testing"
 cp "$tmp/omarchy-dictation-diktui-testing" "$tmp/omarchy-dictation-superwhisper"
 chmod +x "$tmp"/omarchy-*
@@ -127,9 +128,25 @@ diktui-testing status | jq -e '.state == "recording"'
 grep -qx -- '--device=bluez_input.headset' "$tmp/parec.args"
 timeout 5 diktui-testing --diktui-session stop
 diktui-testing status | jq -e '.state != "recording"'
+touch "$HOME/plugin"
 diktui-testing quit
 wait "$server"
 diktui-testing status | jq -e '.state == "stopped" and .status == "Не запущен"'
 [[ ! -S "$tmp/diktui-testing-$UID" ]]
+config="$XDG_CONFIG_HOME/diktui-testing/config.json"
+jq -e '.widgetPaused == true' "$config"
+[[ ! -f "$HOME/plugin" ]]
+# A fresh launch restores the paused panel widget and clears the flag.
+diktui-testing --background &
+server=$!
+trap 'kill "$server" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
+for i in {1..100}; do [[ -S "$tmp/diktui-testing-$UID" ]] && break; sleep .05; done
+for i in {1..100}; do [[ -f "$HOME/plugin" ]] && break; sleep .1; done
+[[ -f "$HOME/plugin" ]]
+for i in {1..50}; do jq -e '.widgetPaused == false' "$config" >/dev/null 2>&1 && break; sleep .1; done
+jq -e '.widgetPaused == false' "$config"
+diktui-testing quit
+wait "$server"
+[[ ! -f "$HOME/plugin" ]]
 trap 'rm -rf -- "$tmp"' EXIT
 hyprland --verify-config -c "$tmp/test.lua" 2>&1 | grep -F 'config ok'

@@ -9,6 +9,7 @@
 #include <QSaveFile>
 #include <QJsonArray>
 #include <QDataStream>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -58,6 +59,7 @@ Backend::Backend(Theme &theme, QObject *parent)
         m_inputDevice = object.value("inputDevice").toString();
         m_pasteMode = object.value("pasteMode").toString(m_pasteMode);
         m_autoPaste = object.value("autoPaste").toBool(m_autoPaste);
+        m_widgetPaused = object.value("widgetPaused").toBool(false);
         const auto readSpeeds = [](const QJsonValue &value) {
             QList<double> speeds;
             const auto array = value.toArray();
@@ -86,9 +88,23 @@ Backend::Backend(Theme &theme, QObject *parent)
     // и тогда индекс 1 указывает уже на CPU.
     QTimer::singleShot(0, this, &Backend::refreshDevices);
     QTimer::singleShot(0, this, &Backend::refreshMicrophones);
+    if (m_widgetPaused) {
+        m_widgetRestoreAttempts = 1;
+        QTimer::singleShot(1500, this, [this] {
+            if (!m_quitting && m_widgetPaused)
+                restoreWidgetOnce();
+        });
+    }
 }
 
 Backend::~Backend() {
+    if (m_widgetRestore) {
+        m_widgetRestore->disconnect(this);
+        if (m_widgetRestore->state() != QProcess::NotRunning) {
+            m_widgetRestore->kill();
+            m_widgetRestore->waitForFinished(500);
+        }
+    }
     stopGlow();
     if (m_recorder) {
         m_recorder->disconnect(this);
@@ -1099,8 +1115,7 @@ void Backend::cleanupFiles() {
         QFile::remove(m_outPath);
 }
 
-void Backend::configure(const QString &action, bool enabled) {
-    if (!m_pending.isEmpty() || m_state == State::Recording) return;
+QStringList Backend::preferencesArguments(const QString &action, bool enabled) const {
     auto resource = [](const QString &name) {
         QFile file(":/" + name);
         if (!file.open(QIODevice::ReadOnly)) return QString();
@@ -1118,25 +1133,117 @@ void Backend::configure(const QString &action, bool enabled) {
         }
         args << panel << manifest;
     }
+    return args;
+}
+
+bool Backend::runPreferencesSync(const QString &action, bool enabled, QString *output) const {
+    QProcess job;
+    job.start("/usr/bin/bash", preferencesArguments(action, enabled));
+    if (!job.waitForStarted(1500))
+        return false;
+    if (!job.waitForFinished(3500)) {
+        job.kill();
+        job.waitForFinished(500);
+        return false;
+    }
+    if (output)
+        *output = QString::fromUtf8(job.readAllStandardOutput());
+    return job.exitStatus() == QProcess::NormalExit && job.exitCode() == 0;
+}
+
+void Backend::restoreWidgetOnce() {
+    if (m_quitting || !m_widgetPaused || m_widgetRestore)
+        return;
+    auto *job = new QProcess(this);
+    m_widgetRestore = job;
+    const auto done = std::make_shared<bool>(false);
+    auto complete = [this, job, done](bool ok) {
+        if (*done)
+            return;
+        *done = true;
+        if (m_widgetRestore == job)
+            m_widgetRestore = nullptr;
+        job->deleteLater();
+        if (m_quitting)
+            return;
+        if (ok) {
+            m_widgetPaused = false;
+            if (!writeConfigValue("widgetPaused", false))
+                qWarning("Не удалось сбросить widgetPaused в config.json");
+            if (!m_quitting && m_pending.isEmpty() && m_state != State::Recording) {
+                configure("read", false);
+            } else if (!m_quitting) {
+                if (!m_preferences.contains("widget") && !m_preferences.contains("unavailable")) {
+                    m_preferences.append("widget");
+                    emit preferencesChanged();
+                }
+            }
+            return;
+        }
+        if (m_widgetRestoreAttempts >= 5)
+            return;
+        ++m_widgetRestoreAttempts;
+        QTimer::singleShot(2000, this, &Backend::restoreWidgetOnce);
+    };
+    QTimer::singleShot(10000, job, [job] {
+        if (job->state() != QProcess::NotRunning)
+            job->kill();
+    });
+    connect(job, &QProcess::finished, this, [complete](int code, QProcess::ExitStatus status) {
+        complete(status == QProcess::NormalExit && code == 0);
+    });
+    connect(job, &QProcess::errorOccurred, this, [complete](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            complete(false);
+    });
+    job->start("/usr/bin/bash", preferencesArguments("widget", true));
+}
+
+void Backend::configure(const QString &action, bool enabled) {
+    if (m_quitting || !m_pending.isEmpty() || m_state == State::Recording) return;
+    QStringList args = preferencesArguments(action, enabled);
     m_pending = action;
     m_setupError.clear();
     emit preferencesChanged();
     auto *job = new QProcess(this);
-    connect(job, &QProcess::finished, this, [this, job, action](int code, QProcess::ExitStatus status) {
+    m_configureJob = job;
+    const auto done = std::make_shared<bool>(false);
+    auto complete = [this, job, action, done](bool ok) {
+        if (*done)
+            return;
+        *done = true;
+        if (m_configureJob == job)
+            m_configureJob = nullptr;
         m_pending.clear();
-        if (code || status != QProcess::NormalExit) {
-            m_setupError = "Не удалось изменить настройку. " + QString::fromUtf8(job->readAllStandardError()).trimmed().left(220);
-        } else {
-            m_preferences = QString::fromUtf8(job->readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
-        }
+        const QString errorText = QString::fromUtf8(job->readAllStandardError()).trimmed().left(220);
+        const QString output = QString::fromUtf8(job->readAllStandardOutput());
         job->deleteLater();
+        if (m_quitting)
+            return;
+        if (!ok) {
+            m_setupError = "Не удалось изменить настройку. " + errorText;
+        } else {
+            m_preferences = output.split('\n', Qt::SkipEmptyParts);
+            if (action == "widget") {
+                m_widgetPaused = false;
+                if (!writeConfigValue("widgetPaused", false))
+                    qWarning("Не удалось сбросить widgetPaused в config.json");
+            }
+        }
         emit preferencesChanged();
-        if (code && action != "read") {
+        if (!ok && action != "read") {
             const auto error = m_setupError;
             configure("read", false);
             m_setupError = error;
             emit preferencesChanged();
         }
+    };
+    connect(job, &QProcess::finished, this, [complete](int code, QProcess::ExitStatus status) {
+        complete(status == QProcess::NormalExit && code == 0);
+    });
+    connect(job, &QProcess::errorOccurred, this, [complete](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            complete(false);
     });
     job->start("/usr/bin/bash", args);
     QTimer::singleShot(15000, job, [job] {
@@ -1161,6 +1268,123 @@ void Backend::hideSettings() {
 }
 
 void Backend::quit() {
+    if (m_quitting)
+        return;
+    m_quitting = true;
+    m_quitDone = false;
+    if (m_widgetRestore) {
+        auto *job = m_widgetRestore;
+        m_widgetRestore = nullptr;
+        job->disconnect(this);
+        if (job->state() != QProcess::NotRunning)
+            job->kill();
+        job->deleteLater();
+    }
+    QTimer::singleShot(6000, this, [this] {
+        if (!m_quitDone)
+            finishQuit();
+    });
+    if (m_configureJob && m_configureJob->state() != QProcess::NotRunning) {
+        auto *job = m_configureJob;
+        const auto proceeded = std::make_shared<bool>(false);
+        auto proceed = [this, proceeded] {
+            if (*proceeded)
+                return;
+            *proceeded = true;
+            startQuitRead();
+        };
+        connect(job, &QProcess::finished, this, [proceed](int, QProcess::ExitStatus) { proceed(); });
+        connect(job, &QProcess::errorOccurred, this, [proceed](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                proceed();
+        });
+        QTimer::singleShot(1500, job, [job] {
+            if (job->state() != QProcess::NotRunning)
+                job->kill();
+        });
+        return;
+    }
+    startQuitRead();
+}
+
+void Backend::startQuitRead() {
+    if (m_quitDone || m_quitting == false || m_quitJob)
+        return;
+    auto *job = new QProcess(this);
+    m_quitJob = job;
+    const auto done = std::make_shared<bool>(false);
+    auto complete = [this, job, done](bool ok) {
+        if (*done)
+            return;
+        *done = true;
+        const QString output = ok ? QString::fromUtf8(job->readAllStandardOutput()) : QString();
+        if (m_quitJob == job)
+            m_quitJob = nullptr;
+        job->deleteLater();
+        if (m_quitDone)
+            return;
+        if (ok && output.split('\n', Qt::SkipEmptyParts).contains("widget")
+            && writeConfigValue("widgetPaused", true)) {
+            startQuitWidgetOff();
+            return;
+        }
+        finishQuit();
+    };
+    connect(job, &QProcess::finished, this, [complete](int code, QProcess::ExitStatus status) {
+        complete(status == QProcess::NormalExit && code == 0);
+    });
+    connect(job, &QProcess::errorOccurred, this, [complete](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            complete(false);
+    });
+    QTimer::singleShot(1500, job, [this, job] {
+        if (!m_quitDone && job->state() != QProcess::NotRunning)
+            job->kill();
+    });
+    job->start("/usr/bin/bash", preferencesArguments("read", false));
+}
+
+void Backend::startQuitWidgetOff() {
+    if (m_quitDone || m_quitJob)
+        return;
+    auto *job = new QProcess(this);
+    m_quitJob = job;
+    const auto done = std::make_shared<bool>(false);
+    auto complete = [this, job, done](bool) {
+        if (*done)
+            return;
+        *done = true;
+        if (m_quitJob == job)
+            m_quitJob = nullptr;
+        job->deleteLater();
+        finishQuit();
+    };
+    connect(job, &QProcess::finished, this, [complete](int code, QProcess::ExitStatus status) {
+        complete(status == QProcess::NormalExit && code == 0);
+    });
+    connect(job, &QProcess::errorOccurred, this, [complete](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            complete(false);
+    });
+    QTimer::singleShot(1500, job, [this, job] {
+        if (!m_quitDone && job->state() != QProcess::NotRunning)
+            job->kill();
+    });
+    job->start("/usr/bin/bash", preferencesArguments("widget", false));
+}
+
+void Backend::finishQuit() {
+    if (m_quitDone)
+        return;
+    m_quitDone = true;
+    if (m_quitJob) {
+        auto *job = m_quitJob;
+        m_quitJob = nullptr;
+        job->disconnect(this);
+        if (job->state() != QProcess::NotRunning)
+            job->kill();
+        job->deleteLater();
+    }
     QCoreApplication::quit();
 }
 

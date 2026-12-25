@@ -69,7 +69,7 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     const bool testing = QFileInfo(app.applicationFilePath()).fileName() == "diktui-testing";
     app.setApplicationName(testing ? "diktui-testing" : "diktui");
-    app.setApplicationVersion("0.2.8");
+    app.setApplicationVersion("0.2.9");
     app.setApplicationDisplayName(testing ? "Диктуй · Бета" : "Диктуй");
     app.setDesktopFileName(app.applicationName());
     app.setWindowIcon(QIcon(":/icons/diktui.svg"));
