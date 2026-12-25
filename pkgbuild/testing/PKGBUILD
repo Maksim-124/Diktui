@@ -4,7 +4,7 @@ pkgver=0.2.9
 pkgrel=1
 pkgdesc="Диктуй · Бета — локальная диктовка для Omarchy"
 arch=('x86_64')
-url="https://github.com/Maksim-124/Diktui/tree/testing"
+url="https://github.com/Maksim-124/Diktui/tree/main"
 license=('MIT')
 depends=('jq' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'gtk4' 'gtk4-layer-shell'
          'hyprland' 'pipewire-pulse' 'libpulse' 'wl-clipboard' 'wtype' 'vulkan-icd-loader')
