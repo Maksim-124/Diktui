@@ -19,6 +19,7 @@ Panel {
   readonly property color borderColor: Commons.Color.popups.border
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
+  property bool quitting: false
   property string lastText: ""
   property string errorText: ""
   property string stateText: "Готов"
@@ -41,6 +42,8 @@ Panel {
   readonly property bool recording: statusText.indexOf("Запись") !== -1
 
   function refresh() {
+    if (root.quitting)
+      return
     if (!statusProcess.running)
       statusProcess.running = true
   }
@@ -59,12 +62,18 @@ Panel {
   }
 
   function quitDiktui() {
+    root.quitting = true
     if (!quitProcess.running)
       quitProcess.running = true
     close()
   }
 
-  onOpenedChanged: if (opened) refresh()
+  onOpenedChanged: function(isOpen) {
+    if (!isOpen)
+      return
+    root.quitting = false
+    refresh()
+  }
 
   // Starting from Mouse 5 while the panel is open must hand focus back to the
   // app that will receive the text.
@@ -247,28 +256,22 @@ Panel {
             onClicked: root.openSettings()
           }
 
+          ActionRow {
+            label: "Выход"
+            outlined: true
+            fill: "transparent"
+            textColor: root.foreground
+            onClicked: root.quitDiktui()
+          }
+
           Item { width: 1; height: Style.space(2) }
 
-          RowLayout {
+          Text {
             width: parent.width
-            Text {
-              text: root.engineLabel + " · локально"
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              Layout.fillWidth: true
-            }
-            Text {
-              text: "Выход"
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.quitDiktui()
-              }
-            }
+            text: root.engineLabel + " · локально"
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
           }
         }
       }

@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     if (!qEnvironmentVariableIsSet("DIKTUI_ISOLATED_TEST")) return 1;
     app.setApplicationName("diktui-testing");
     QQuickStyle::setStyle("Material");
-    app.setApplicationVersion("0.2.7");
+    app.setApplicationVersion("0.2.8");
     app.setApplicationDisplayName("Диктуй · Бета");
     QTemporaryDir directory;
     assert(directory.isValid());
@@ -148,7 +148,8 @@ int main(int argc, char **argv) {
     assert(!backend.microphonesRefreshing());
     assert(backend.microphoneError().isEmpty());
     assert(backend.inputDevice().isEmpty());
-    assert(hasVisibleText("Версия 0.2.7") && hasVisibleText("БЕТА"));
+    assert(hasVisibleText("Версия 0.2.8") && hasVisibleText("БЕТА"));
+    assert(hasVisibleText("Выход"));
     assert(backend.engineLabel() == "GigaAM v4" && backend.engineVersion() == "0.6.0");
     assert(backend.modelLabel() == "GigaAM v4 E2E-RNN-T");
     assert(!hasText("Движок 0.6.0"));

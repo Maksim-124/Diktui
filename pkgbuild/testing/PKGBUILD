@@ -1,6 +1,6 @@
 # Bundle a local bin/build tree. bin/release sets both paths explicitly.
 pkgname=diktui-testing
-pkgver=0.2.7
+pkgver=0.2.8
 pkgrel=1
 pkgdesc="Диктуй · Бета — локальная диктовка для Omarchy"
 arch=('x86_64')

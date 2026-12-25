@@ -129,5 +129,7 @@ timeout 5 diktui-testing --diktui-session stop
 diktui-testing status | jq -e '.state != "recording"'
 diktui-testing quit
 wait "$server"
+diktui-testing status | jq -e '.state == "stopped" and .status == "Не запущен"'
+[[ ! -S "$tmp/diktui-testing-$UID" ]]
 trap 'rm -rf -- "$tmp"' EXIT
 hyprland --verify-config -c "$tmp/test.lua" 2>&1 | grep -F 'config ok'

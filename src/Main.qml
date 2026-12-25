@@ -440,6 +440,11 @@ ApplicationWindow {
                     Layout.margins: 12
                     spacing: 6
                     Caption { text: "Версия " + Qt.application.version }
+                    ActionButton {
+                        Layout.fillWidth: true
+                        text: "Выход"
+                        onClicked: backend.quit()
+                    }
                 }
             }
         }

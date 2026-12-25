@@ -69,7 +69,7 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     const bool testing = QFileInfo(app.applicationFilePath()).fileName() == "diktui-testing";
     app.setApplicationName(testing ? "diktui-testing" : "diktui");
-    app.setApplicationVersion("0.2.7");
+    app.setApplicationVersion("0.2.8");
     app.setApplicationDisplayName(testing ? "Диктуй · Бета" : "Диктуй");
     app.setDesktopFileName(app.applicationName());
     app.setWindowIcon(QIcon(":/icons/diktui.svg"));
@@ -97,12 +97,32 @@ int main(int argc, char *argv[]) {
             printUsage();
             return 1;
         }
-        if (!ensureServer()) {
+        const bool passive = action == "status" || action == "quit";
+        if (!passive && !ensureServer()) {
             qCritical("Диктуй не запущен и не удалось его запустить.");
             return 1;
         }
         QJsonObject reply;
         if (!sendCommand(command, &reply)) {
+            if (action == "quit")
+                return 0;
+            if (action == "status") {
+                reply = QJsonObject{{"state", "stopped"},
+                                    {"status", "Не запущен"},
+                                    {"text", ""},
+                                    {"error", ""},
+                                    {"backend", ""},
+                                    {"computeMode", ""},
+                                    {"device", -1},
+                                    {"compute", ""},
+                                    {"engine", ""},
+                                    {"engineLabel", ""},
+                                    {"engineVersion", ""},
+                                    {"devices", ""}};
+                const QByteArray json = QJsonDocument(reply).toJson(QJsonDocument::Compact);
+                std::printf("%s\n", json.constData());
+                return 0;
+            }
             qCritical("Не удалось связаться с Диктуем.");
             return 1;
         }

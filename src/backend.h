@@ -95,6 +95,7 @@ public:
     Q_INVOKABLE void toggle();
     Q_INVOKABLE void showSettings();
     Q_INVOKABLE void hideSettings();
+    Q_INVOKABLE void quit();
     Q_INVOKABLE void copyLast();
     Q_INVOKABLE void clearError();
     Q_INVOKABLE void resetEngine();

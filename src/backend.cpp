@@ -1160,6 +1160,10 @@ void Backend::hideSettings() {
     emit settingsVisibleChanged();
 }
 
+void Backend::quit() {
+    QCoreApplication::quit();
+}
+
 void Backend::copyLast() {
     if (!m_lastText.isEmpty())
         copyToClipboard(m_lastText);
@@ -1216,7 +1220,7 @@ QJsonObject Backend::handleCommand(const QString &command) {
     else if (name == "refresh")
         refreshDevices();
     else if (name == "quit")
-        QCoreApplication::quit();
+        quit();
 
     return QJsonObject{{"state", state()},
                        {"status", statusText()},
